@@ -1,0 +1,18 @@
+# dsh-comfort —— 宿主行
+#
+# insert 段由 bundle 自带，装到 profile 后自动生效，不需要手改 profile 的 patch。
+# config 是**启动默认值**：用户在设置页改的值写入 ~/.dsh/dsh-comfort.json，优先级更高。
+- insert:
+    - id: dsh-comfort
+      name: 'dsh-comfort'
+      config:
+        # 总开关。false 只关闭功能动作，路由与设置页照常可用（用户可从页面恢复）。
+        enabled: true
+        # 功能：交付卡片与改动卡统一右键，用系统默认应用打开原文件。
+        openNative: true
+        # 会话内查找：Ctrl+F 打开查找条，只搜当前会话的消息流。
+        findEnabled: true
+        # 会话撤回：用户消息行常显 ↶ 按钮。
+        rewindEnabled: true
+        # 撤回时是否恢复该回合改过的文本文件（默认关，误恢复风险高）。
+        rewindRestoreFiles: false

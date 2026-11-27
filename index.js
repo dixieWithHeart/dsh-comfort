@@ -1,0 +1,122 @@
+/**
+ * dsh-comfort 装配层。只做接线：设置生命周期 → 路由。
+ *
+ * 后续加功能时的位置：
+ *   · 纯宿主能力（要读写会话、抓 fs 变更）→ 在 src/ 下新建模块，在此处注入；
+ *   · 纯浏览器能力（点卡片、查找条）→ 客户端 client.js 的 FEATURES 注册表加一项，
+ *     实现放 client.<feature>.js chunk（`require.async('./client.xxx.js')`）。
+ *
+ * 三条装配规则：
+ *   1. 可选服务（`ctx.inject` / `wctx.webServer`）先判存在，缺一个不能带走其他注册；
+ *   2. 所有注册放进 `ctx.effect` 并返回清理函数；
+ *   3. 不放「`enabled: false` 就 apply 早退」——那会让设置页也打不开，用户无法自行恢复。
+ *
+ * @module dsh-comfort
+ */
+
+import { VERSION, featureState } from './src/constants.js'
+import { resolveOptions, loadSettings, saveSettings, settingsPath } from './src/settings.js'
+import { createArchive } from './src/archive.js'
+import { createCapture } from './src/capture.js'
+import { createRewind } from './src/rewind.js'
+import { restoreTurn } from './src/restore.js'
+import { createRoutes } from './src/routes.js'
+
+/** Loader identity for this plugin entry. 与 patch 行 id 一致。 */
+export const name = 'dsh-comfort'
+
+/**
+ * 宿主侧不依赖任何服务：三项能力都在浏览器半区。
+ * 显式声明空数组，是为了让「有没有依赖」这件事在入口可见（契约 C03）。
+ */
+export const inject = []
+
+export function apply (ctx, config) {
+  const log = ctx.logger('dsh-comfort')
+  const options = resolveOptions(config)
+
+  /** 生效设置：启动时读文件覆盖 patch 默认值，之后由设置页改写。 */
+  let settings = { ...options }
+  ctx.effect(() => {
+    settings = loadSettings(log, options)
+    if (!settings.enabled) log.info('disabled by saved settings')
+    return () => {}
+  }, 'dsh-comfort-settings')
+
+  /** 设置页展示用：每个功能此刻是否生效 + 存储路径。 */
+  const summary = () => ({
+    features: featureState(settings),
+    settingsPath: settingsPath(),
+  })
+
+  /** 撤回能力：agents / sessionQuery 都按可选服务读取，缺席时路由回 503。 */
+  const rewind = createRewind({
+    getAgents: () => (typeof ctx.get === 'function' ? ctx.get('agents') : undefined),
+    getSessions: () => (typeof ctx.get === 'function' ? ctx.get('sessions') : undefined),
+    getSessionQuery: () => (typeof ctx.get === 'function' ? ctx.get('sessionQuery') : undefined),
+    log,
+  })
+
+  /** 文件快照归档与捕获：捕获始终运行，恢复只在开关打开时执行。 */
+  const archive = createArchive({
+    warn: (error) => log.warn(`archive: ${error && error.message ? error.message : error}`),
+  })
+  ctx.effect(() => {
+    const capture = createCapture({ archive, log })
+    capture.wire(ctx)
+    return () => {
+      archive.close().catch(() => {})
+    }
+  }, 'dsh-comfort-capture')
+
+  // ── 设置页路由（宿主没 webServer 时不能崩）──────────────────────────────
+  if (typeof ctx.inject !== 'function') {
+    log.warn('webServer 不可用：设置页路由未注册')
+  } else {
+    ctx.inject(['webServer'], (wctx) => {
+      if (!wctx || !wctx.webServer) {
+        log.warn('webServer 服务未就绪：设置页路由未注册')
+        return
+      }
+      wctx.effect(() => {
+        const routes = createRoutes({
+          getSettings: () => settings,
+          setSettings: (next) => { settings = next },
+          persist: (next) => saveSettings(log, next),
+          summary,
+          rewind,
+          restoreTurn: (sessionId, turn) => restoreTurn({ archive, sessionId, turn, log }),
+          log,
+        })
+        // 路由兜底：未捕获异常转 500，既不让请求挂起，也不冒泡到宿主进程
+        const guard = (handler) => async (req, res) => {
+          try {
+            await handler(req, res)
+          } catch (error) {
+            log.warn(`route failed: ${error instanceof Error ? error.message : String(error)}`)
+            try {
+              if (res.headersSent) {
+                res.end()
+              } else {
+                res.writeHead(500, { 'content-type': 'application/json' })
+                res.end(JSON.stringify({ ok: false, error: 'plugin internal error' }))
+              }
+            } catch { /* 连接已断，忽略 */ }
+          }
+        }
+        const disposers = routes.map((route) => {
+          try {
+            return wctx.webServer.register({ ...route, handler: guard(route.handler) })
+          } catch (error) {
+            // 单条路由注册失败不该连累其他路由
+            log.warn(`route register failed: ${route.path}: ${error instanceof Error ? error.message : String(error)}`)
+            return () => {}
+          }
+        })
+        return () => disposers.forEach((d) => d())
+      }, 'dsh-comfort-routes')
+    })
+  }
+
+  log.info(`ready v${VERSION} (features=${JSON.stringify(featureState(settings))}, settings=${settingsPath()})`)
+}
