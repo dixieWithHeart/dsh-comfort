@@ -5,7 +5,7 @@
  * 新增功能时先加一个布尔键，再加一条功能元数据。
  */
 
-export const VERSION = '0.8.0'
+export const VERSION = '0.15.2'
 
 /** 用户设置的落盘文件名（在 $DSH_HOME 下）。 */
 export const SETTINGS_FILENAME = 'dsh-comfort.json'
@@ -18,8 +18,24 @@ export const DEFAULTS = {
   enabled: true,
   openNative: true,
   findEnabled: true,
+  findList: true,
+  findListLimit: 100,
+  findContextChars: 50,
   rewindEnabled: true,
+  rewindConfirm: true,
   rewindRestoreFiles: false,
+  rewindMaxFileMB: 16,
+  autoOrderWorkspaces: true,
+}
+
+/**
+ * 数值型配置的合法范围。设置页滑条与后端校验共用同一份，
+ * 避免出现「页面能滑到 300，服务端却拒绝」的错位。
+ */
+export const NUMBER_LIMITS = {
+  rewindMaxFileMB: { min: 1, max: 256 },
+  findListLimit: { min: 20, max: 500 },
+  findContextChars: { min: 20, max: 200 },
 }
 
 /**
@@ -35,6 +51,7 @@ export const FEATURES = [
   { id: 'find', settingsKey: 'findEnabled' },
   { id: 'rewind', settingsKey: 'rewindEnabled' },
   { id: 'rewind-restore', settingsKey: 'rewindRestoreFiles' },
+  { id: 'workspace-order', settingsKey: 'autoOrderWorkspaces' },
 ]
 
 /**

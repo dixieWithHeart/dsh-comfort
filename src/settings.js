@@ -5,27 +5,48 @@
  *   1. Host 行（cordis.patch.yml）的 `config`
  *   2. `$DSH_HOME/dsh-comfort.json`（设置页写入）
  *
- * 白名单是硬要求：只接受 DEFAULTS 里出现过的布尔键。当前设置项都是标量，
- * 非法值回退到原值即可，不存在「集合被过滤后语义反转」的风险（踩坑第 33 条的边界）。
+ * 白名单是硬要求：只接受 DEFAULTS 里出现过的键——布尔按布尔校验，数值按
+ * `NUMBER_LIMITS` 的范围校验。当前设置项都是标量，非法值回退到原值即可，
+ * 不存在「集合被过滤后语义反转」的风险（踩坑第 33 条的边界）。
  */
 
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-import { SETTINGS_FILENAME, DEFAULTS } from './constants.js'
+import { SETTINGS_FILENAME, DEFAULTS, NUMBER_LIMITS } from './constants.js'
+
+/**
+ * 模块加载即校验：每个整数默认值都必须有范围。
+ * 缺范围时 sanitize / resolveOptions 会静默跳过该键——不会报错，但永远存不进去，
+ * 用户只会看到「改了设置没反应」。所以把它变成启动期错误。
+ */
+for (const [key, value] of Object.entries(DEFAULTS)) {
+  if (Number.isInteger(value) && NUMBER_LIMITS[key] === undefined) {
+    throw new TypeError(`dsh-comfort: ${key} 是整数默认值，但 NUMBER_LIMITS 缺少范围`)
+  }
+}
 
 export function settingsPath () {
   const home = process.env.DSH_HOME || path.join(os.homedir(), '.dsh')
   return path.join(home, SETTINGS_FILENAME)
 }
 
-/** 用 base 兜底，只覆盖 raw 里合法且已知的布尔字段。 */
+/** 用 base 兜底，只覆盖 raw 里合法且已知的字段（布尔按布尔校验，数值按范围校验）。 */
 export function sanitize (raw, base) {
   const o = { ...base }
   if (!raw || typeof raw !== 'object') return o
   for (const key of Object.keys(DEFAULTS)) {
-    if (typeof raw[key] === 'boolean') o[key] = raw[key]
+    const value = raw[key]
+    if (typeof o[key] === 'boolean') {
+      if (typeof value === 'boolean') o[key] = value
+      continue
+    }
+    if (Number.isInteger(o[key])) {
+      const limits = NUMBER_LIMITS[key]
+      if (limits === undefined) continue
+      if (Number.isInteger(value) && value >= limits.min && value <= limits.max) o[key] = value
+    }
   }
   return o
 }
@@ -88,8 +109,19 @@ export function resolveOptions (raw) {
   for (const key of Object.keys(DEFAULTS)) {
     const value = raw === undefined ? undefined : raw[key]
     if (value === undefined) continue
-    if (typeof value !== 'boolean') throw new TypeError(`dsh-comfort: config.${key} must be a boolean`)
-    out[key] = value
+    if (typeof out[key] === 'boolean') {
+      if (typeof value !== 'boolean') throw new TypeError(`dsh-comfort: config.${key} must be a boolean`)
+      out[key] = value
+      continue
+    }
+    if (Number.isInteger(out[key])) {
+      const limits = NUMBER_LIMITS[key]
+      if (limits === undefined) continue
+      if (!Number.isInteger(value) || value < limits.min || value > limits.max) {
+        throw new TypeError(`dsh-comfort: config.${key} must be an integer ${limits.min}..${limits.max}`)
+      }
+      out[key] = value
+    }
   }
   return out
 }

@@ -1,13 +1,15 @@
 /**
- * 设置页用的 HTTP 路由。
+ * 设置页与撤回、置顶用的 HTTP 路由。
  *
- * 两条：读状态、写设置。与本机既有插件同款，**无鉴权**：DSH 的 Web 入口本身要 token，
- * 但这些自注册路由不带校验，任何本机进程都能读写。只放低敏感数据（三个布尔开关）。
+ * 七条：读状态、写设置、执行撤回、候选、已撤回回合、文件附件回读、工作区置顶。
+ * 与本机既有插件同款，**无鉴权**：DSH 的 Web 入口本身要 token，
+ * 但这些自注册路由不带校验，任何本机进程都能读写。只放低敏感数据（开关与撤回结果），
+ * `rewind/file` 与置顶写操作另加同源校验，挡住浏览器里的跨站页面。
  *
  * 响应统一带 `cache-control: no-store`，避免设置页轮询拿到陈旧值。
  */
 
-import { VERSION, MAX_BODY_BYTES } from './constants.js'
+import { VERSION, MAX_BODY_BYTES, DEFAULTS } from './constants.js'
 import { sanitize } from './settings.js'
 
 const JSON_HEADERS = { 'content-type': 'application/json', 'cache-control': 'no-store' }
@@ -30,7 +32,7 @@ async function readBody (req) {
  * @param {() => object} deps.summary - 功能生效状态与设置路径
  * @param {object} deps.log - 插件 logger
  */
-export function createRoutes ({ getSettings, setSettings, persist, summary, rewind, restoreTurn, log }) {
+export function createRoutes ({ getSettings, setSettings, persist, summary, rewind, restoreTurn, pins, reorder, log }) {
   const describe = typeof summary === 'function' ? summary : () => ({})
 
   /** 读 URL 上的 query；原生 URL 解析失败时给空集。 */
@@ -87,6 +89,7 @@ export function createRoutes ({ getSettings, setSettings, persist, summary, rewi
           ok: true,
           version: VERSION,
           settings: getSettings(),
+          pinnedWorkspaces: typeof pins?.list === 'function' ? pins.list() : [],
           ...describe(),
         }))
       },
@@ -124,6 +127,50 @@ export function createRoutes ({ getSettings, setSettings, persist, summary, rewi
         }
         res.writeHead(200, JSON_HEADERS)
         res.end(JSON.stringify({ ok: true, changed, settings: getSettings(), ...describe() }))
+      },
+    },
+    {
+      kind: 'exact',
+      path: '/api/dsh-comfort/workspace/pin',
+      handler: async (req, res) => {
+        if (req.method !== 'POST') { res.writeHead(405); res.end(); return }
+        if (!requireSameOrigin(req, res)) return
+
+        const body = await readBody(req)
+        if (body === null) { res.writeHead(413); res.end(); return }
+        let input
+        try {
+          input = JSON.parse(body || '{}')
+        } catch {
+          res.writeHead(400, JSON_HEADERS)
+          res.end(JSON.stringify({ ok: false, reason: 'bad-json', error: '请求体不是合法 JSON' }))
+          return
+        }
+        const workspaceId = typeof input?.workspaceId === 'string' ? input.workspaceId.trim() : ''
+        const pinned = input?.pinned
+        if (workspaceId === '' || workspaceId.length > 200 || typeof pinned !== 'boolean') {
+          res.writeHead(400, JSON_HEADERS)
+          res.end(JSON.stringify({ ok: false, reason: 'bad-request', error: '需要 workspaceId 与布尔 pinned' }))
+          return
+        }
+        if (!pins || typeof pins.set !== 'function') {
+          res.writeHead(503, JSON_HEADERS)
+          res.end(JSON.stringify({ ok: false, reason: 'pins-unavailable', error: '置顶能力未就绪' }))
+          return
+        }
+        try {
+          const changed = pins.set(workspaceId, pinned)
+          if (typeof reorder === 'function') await reorder()
+          res.writeHead(200, JSON_HEADERS)
+          res.end(JSON.stringify({ ok: true, changed, pinnedWorkspaces: pins.list() }))
+        } catch (error) {
+          res.writeHead(500, JSON_HEADERS)
+          res.end(JSON.stringify({
+            ok: false,
+            reason: 'pin-failed',
+            error: error && error.message ? error.message : String(error),
+          }))
+        }
       },
     },
     {
@@ -174,6 +221,51 @@ export function createRoutes ({ getSettings, setSettings, persist, summary, rewi
           res.end(JSON.stringify({
             ok: false,
             reason: typeof error?.code === 'string' ? error.code : 'rewind-failed',
+            error: error && error.message ? error.message : String(error),
+          }))
+        }
+      },
+    },
+    {
+      kind: 'exact',
+      path: '/api/dsh-comfort/rewind/file',
+      handler: async (req, res) => {
+        if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405); res.end(); return }
+        if (!requireSameOrigin(req, res)) return
+        const sessionId = requireSession(req, res)
+        if (sessionId === null) return
+        const params = queryOf(req)
+        const rawSeq = params.get('seq')
+        const rawIndex = params.get('index')
+        const seq = rawSeq === null || rawSeq.trim() === '' ? NaN : Number(rawSeq)
+        const index = rawIndex === null || rawIndex.trim() === '' ? NaN : Number(rawIndex)
+        if (!Number.isInteger(seq) || !Number.isInteger(index) || index < 0) {
+          res.writeHead(400, JSON_HEADERS)
+          res.end(JSON.stringify({ ok: false, reason: 'bad-request', error: '需要整数 seq 与 index' }))
+          return
+        }
+        if (!rewind || typeof rewind.readFileAttachment !== 'function') {
+          res.writeHead(503, JSON_HEADERS)
+          res.end(JSON.stringify({ ok: false, reason: 'attachments-unavailable', error: '文件回读未就绪' }))
+          return
+        }
+        try {
+          const configured = Number(getSettings()?.rewindMaxFileMB)
+          const mb = Number.isFinite(configured) && configured > 0 ? configured : DEFAULTS.rewindMaxFileMB
+          const result = await rewind.readFileAttachment({
+            sessionId,
+            seq,
+            index,
+            maxBytes: mb * 1024 * 1024,
+          })
+          res.writeHead(200, JSON_HEADERS)
+          res.end(JSON.stringify(result))
+        } catch (error) {
+          const status = Number.isInteger(error?.status) ? error.status : 500
+          res.writeHead(status, JSON_HEADERS)
+          res.end(JSON.stringify({
+            ok: false,
+            reason: typeof error?.code === 'string' ? error.code : 'attachment-failed',
             error: error && error.message ? error.message : String(error),
           }))
         }

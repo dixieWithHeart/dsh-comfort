@@ -14,6 +14,7 @@ const ROOT = join(HERE, '..')
 
 const surface = await import(pathToFileURL(join(ROOT, 'src', 'surface.js')).href)
 const { createRewind } = await import(pathToFileURL(join(ROOT, 'src', 'rewind.js')).href)
+const promptAttachments = await import(pathToFileURL(join(ROOT, 'src', 'prompt-attachments.js')).href)
 
 let passed = 0
 const failures = []
@@ -220,6 +221,7 @@ function makeHarness (options = {}) {
   const rewind = createRewind({
     getAgents: () => ({ get: (id) => (id === 's-1' ? agent : undefined) }),
     getSessionQuery: () => undefined,
+    getAttachments: options.getAttachments,
     log: { warn: () => {}, info: () => {} },
   })
   return { rewind, agent, appended, cancelled, removed }
@@ -353,6 +355,177 @@ await check('candidates 在线时最新在前', async () => {
   const result = await rewind.candidates('s-1')
   assert.equal(result.live, true)
   assert.deepEqual(result.candidates.map((item) => item.seq), [6, 2])
+})
+
+// ── 附件引用 ──────────────────────────────────────────────────────────────
+await check('promptAttachmentsOf 按消息顺序取出图片与文件', () => {
+  const events = [{
+    seq: 6,
+    type: 'user/message',
+    data: {
+      source: { kind: 'user' },
+      content: [
+        { type: 'image', attachment: { attachmentId: 'a-1', mediaType: 'image/png', bytes: 10, width: 1, height: 1 } },
+        { type: 'text', text: '说明' },
+        { type: 'file', attachment: { attachmentId: 'f-1', name: 'report.md', bytes: 20 } },
+      ],
+    },
+  }]
+  const items = promptAttachments.promptAttachmentsOf(events, 6)
+  assert.deepEqual(items.map((item) => item.kind), ['image', 'file'])
+  assert.equal(items[0].attachment.attachmentId, 'a-1')
+  assert.equal(items[1].attachment.name, 'report.md')
+})
+
+await check('promptAttachmentsOf 跳过非消息与无附件的消息', () => {
+  const events = [
+    { seq: 1, type: 'turn/start', data: { turn: 1 } },
+    { seq: 2, type: 'assistant/message', data: { content: [{ type: 'image', attachment: { attachmentId: 'x' } }] } },
+    { seq: 3, type: 'user/message', data: { source: { kind: 'user' }, content: [{ type: 'text', text: 'hi' }] } },
+  ]
+  assert.deepEqual(promptAttachments.promptAttachmentsOf(events, 2), [])
+  assert.deepEqual(promptAttachments.promptAttachmentsOf(events, 3), [])
+  assert.deepEqual(promptAttachments.promptAttachmentsOf(events, 99), [])
+})
+
+await check('execute 把目标消息的附件引用一起返回', async () => {
+  const events = baseEvents().map((event) => (event.seq === 6
+    ? {
+        ...event,
+        data: {
+          ...event.data,
+          content: [
+            { type: 'text', text: '第二条' },
+            { type: 'image', attachment: { attachmentId: 'a-2', mediaType: 'image/jpeg', bytes: 30, width: 2, height: 2 } },
+          ],
+        },
+      }
+    : event))
+  const { rewind } = makeHarness({ events })
+  const result = await rewind.execute({ sessionId: 's-1', seq: 6 })
+  assert.equal(result.prompt, '第二条')
+  assert.equal(result.attachments.length, 1)
+  assert.equal(result.attachments[0].kind, 'image')
+  assert.equal(result.attachments[0].attachment.attachmentId, 'a-2')
+})
+
+await check('execute 无附件时不返回 attachments 键', async () => {
+  const { rewind } = makeHarness()
+  const result = await rewind.execute({ sessionId: 's-1', seq: 6 })
+  assert.equal(Object.hasOwn(result, 'attachments'), false)
+})
+
+/** 一条带文件附件的消息：content[1] 是 file 块，附件列表里它是第 0 个。 */
+function fileMessageEvents () {
+  return [
+    { seq: 5, type: 'turn/start', data: { turn: 1 } },
+    {
+      seq: 6,
+      type: 'user/message',
+      data: {
+        source: { kind: 'user' },
+        content: [
+          { type: 'text', text: '看这个文件' },
+          { type: 'file', attachment: { attachmentId: 'f-1', name: 'report.md', bytes: 3 } },
+        ],
+      },
+    },
+    { seq: 7, type: 'assistant/message', data: { content: [] } },
+    { seq: 8, type: 'turn/end', data: { turn: 1 } },
+  ]
+}
+
+function fileHarness (options = {}) {
+  const events = options.events ?? fileMessageEvents()
+  const session = {
+    id: 's-1',
+    surface: { nodes: [6, 7] },
+    snapshotEvents: () => events,
+    append: () => ({ seq: 99 }),
+  }
+  return createRewind({
+    getAgents: () => ({ get: () => undefined }),
+    getSessions: () => ({ get: (id) => (id === 's-1' ? session : undefined) }),
+    getSessionQuery: () => undefined,
+    getAttachments: options.getAttachments,
+    log: { warn: () => {} },
+  })
+}
+
+await check('readFileAttachment 读回该消息引用的文件字节', async () => {
+  const rewind = fileHarness({
+    getAttachments: () => ({
+      readFileStream: async function * () { yield new Uint8Array([65, 66, 67]) },
+    }),
+  })
+  const result = await rewind.readFileAttachment({ sessionId: 's-1', seq: 6, index: 0 })
+  assert.equal(result.name, 'report.md')
+  assert.equal(result.bytes, 3)
+  assert.equal(result.data, Buffer.from('ABC').toString('base64'))
+})
+
+await check('readFileAttachment 越界索引返回 404', async () => {
+  const rewind = fileHarness({
+    getAttachments: () => ({ readFileStream: async function * () { yield new Uint8Array([1]) } }),
+  })
+  await assert.rejects(
+    () => rewind.readFileAttachment({ sessionId: 's-1', seq: 6, index: 9 }),
+    (error) => error.status === 404 && error.code === 'attachment-not-found',
+  )
+})
+
+await check('readFileAttachment 对图片附件返回 404（图片走 remote 通道）', async () => {
+  const events = [{
+    seq: 6,
+    type: 'user/message',
+    data: {
+      source: { kind: 'user' },
+      content: [{ type: 'image', attachment: { attachmentId: 'a-1', mediaType: 'image/png', bytes: 1, width: 1, height: 1 } }],
+    },
+  }]
+  const rewind = fileHarness({
+    events: [...events, { seq: 7, type: 'assistant/message', data: { content: [] } }],
+    getAttachments: () => ({ readFileStream: async function * () { yield new Uint8Array([1]) } }),
+  })
+  await assert.rejects(
+    () => rewind.readFileAttachment({ sessionId: 's-1', seq: 6, index: 0 }),
+    (error) => error.status === 404,
+  )
+})
+
+await check('readFileAttachment 在附件服务缺席时返回 503', async () => {
+  const rewind = fileHarness()
+  await assert.rejects(
+    () => rewind.readFileAttachment({ sessionId: 's-1', seq: 6, index: 0 }),
+    (error) => error.status === 503 && error.code === 'attachments-unavailable',
+  )
+})
+
+await check('readFileAttachment 超限返回 413 且不读流', async () => {
+  let readStarted = false
+  const rewind = fileHarness({
+    getAttachments: () => ({
+      readFileStream: async function * () {
+        readStarted = true
+        yield new Uint8Array([1])
+      },
+    }),
+  })
+  await assert.rejects(
+    () => rewind.readFileAttachment({ sessionId: 's-1', seq: 6, index: 0, maxBytes: 1 }),
+    (error) => error.status === 413 && error.code === 'attachment-too-large',
+  )
+  assert.equal(readStarted, false, '超限时不应开始读取字节')
+})
+
+await check('readFileAttachment 在上限内正常读取', async () => {
+  const rewind = fileHarness({
+    getAttachments: () => ({
+      readFileStream: async function * () { yield new Uint8Array([65, 66, 67]) },
+    }),
+  })
+  const result = await rewind.readFileAttachment({ sessionId: 's-1', seq: 6, index: 0, maxBytes: 1024 })
+  assert.equal(result.bytes, 3)
 })
 
 await check('cuts 解析已撤回的回合', async () => {

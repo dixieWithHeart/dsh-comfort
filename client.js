@@ -1,3 +1,4 @@
+/* global MutationObserver */
 // dsh-comfort — 浏览器半 / browser half
 //
 // 两件事：
@@ -30,6 +31,10 @@ window.__ModuleLoader__.load({
     const POLL_MS = 5000
     const LOG = '[dsh-comfort]'
     const NS = 'comfort'
+    /** 与 src/constants.js 的 DEFAULTS.rewindMaxFileMB 一致；settings 缺失时兜底。 */
+    const DEFAULT_MAX_FILE_MB = 16
+    const DEFAULT_FIND_LIST_LIMIT = 100
+    const DEFAULT_FIND_CONTEXT_CHARS = 50
 
     /** 交付卡片容器标记，由 ui-deliverables 打在 div 上。 */
     const CARD_SELECTOR = '[data-presented-file]'
@@ -69,6 +74,12 @@ window.__ModuleLoader__.load({
         titleKey: 'feature.rewindRestore.title',
         descKey: 'feature.rewindRestore.desc',
       },
+      {
+        id: 'workspace-order',
+        settingsKey: 'autoOrderWorkspaces',
+        titleKey: 'feature.workspaceOrder.title',
+        descKey: 'feature.workspaceOrder.desc',
+      },
     ]
 
     /** 界面字典：zh / en 键集合必须完全一致（tools/test-locale.mjs 断言）。 */
@@ -76,24 +87,51 @@ window.__ModuleLoader__.load({
       zh: {
         nav: '多功能质量改善',
         title: '多功能质量改善',
-        desc: '把日常操作里最费手的事收进一个插件。每个功能独立开关，关掉总开关只停动作，设置页仍可打开。',
-        on: '已启用',
-        off: '已停用',
-        toggleAll: '启用插件',
+        desc: '每个功能独立开关；关掉总开关只停动作。',
+        on: '开',
+        off: '关',
+        toggleAll: '启用',
         statusLoading: '正在读取…',
-        statusActive: '已启用 {count} 项功能',
-        statusOff: '已关闭：所有功能停用',
+        statusActive: '{count} 项已启用',
+        statusOff: '已关闭',
         statusError: '连接异常：{error}',
         masterTitle: '总开关',
-        masterDesc: '关闭后所有功能停用，但设置页仍可打开，随时可以恢复。',
-        'feature.openNative.title': '默认应用打开',
-        'feature.openNative.desc': '在交付卡片或轮末改动卡上右键，用系统默认程序打开原文件；左键保留宿主自己的预览与审阅。',
+        masterDesc: '关闭后所有功能停用；设置页仍可打开。',
+        'feature.openNative.title': '右键打开原文件',
+        'feature.openNative.titleShort': '打开原文件',
+        'key.rightClick': '右键',
+        'feature.openNative.desc': '交付卡片与轮末改动卡：右键 → 系统默认程序；左键 → 预览 / 审阅。',
         'feature.find.title': '会话内查找',
-        'feature.find.desc': 'Ctrl+F 打开查找条，只搜当前会话的消息流（含代码块与工具卡片），不搜输入框与侧栏。',
+        'feature.find.desc': 'Ctrl+F 搜当前会话（含代码块与工具卡片），不搜输入框与侧栏。',
+        'feature.find.list': '结果列表',
+        'feature.find.listDesc': '在查找条下方列出命中与上下文；关掉只留计数与跳转。',
+        'feature.find.listLimit': '列表条数',
+        'feature.find.listLimitHint': '超出的命中仍可跳转，只是不列出。',
+        'feature.find.contextChars': '上下文长度',
+        'feature.find.contextCharsHint': '每条命中前后显示的字数。',
+        'find.listLimitValue': '{value} 条',
+        'find.contextCharsValue': '{value} 字',
         'feature.rewind.title': '会话撤回',
-        'feature.rewind.desc': '每条用户消息旁常显 ↶：撤回该消息及其后的上下文，原文回到输入框；被撤回的回合在界面上隐藏。',
+        'feature.rewind.desc': '点消息旁的 ↶ 撤回该消息及之后内容，原文回到输入框。',
+        'feature.rewind.confirm': '二次确认',
+        'feature.rewind.confirmDesc': '首次点击只显示「确认撤回」，3 秒内再点一次才执行。',
         'feature.rewindRestore.title': '撤回时恢复文件',
-        'feature.rewindRestore.desc': '只恢复该回合改过的文本文件；二进制与 shell 直写不覆盖。默认关，误恢复会覆盖你后来的修改。',
+        'feature.rewindRestore.desc': '只恢复文本文件；会覆盖你后来的修改，所以默认关。',
+        'feature.rewindRestore.maxSize': '单文件上限',
+        'feature.rewindRestore.maxSizeHint': '超过上限的文件跳过；上限越大越占内存。',
+        'feature.rewindRestore.maxSizeValue': '{value} MB',
+        'feature.workspaceOrder.title': '工作区自动排序',
+        'feature.workspaceOrder.desc': '按最近对话时间排列左侧工作区；手动拖拽的顺序会被覆盖。',
+        'workspace.pin': '置顶项目',
+        'workspace.unpin': '取消置顶',
+        'workspace.pinFailed': '置顶操作失败',
+        'workspace.pinned': '已置顶',
+        'rewind.attachmentSkipped': '已跳过 {count} 个过大的文件',
+        'rewind.actionLatest': '撤回最新一条消息',
+        'rewind.failed': '撤回失败：{reason}',
+        'rewind.failNotLive': '会话已关闭，无法撤回',
+        'rewind.failBusy': '回合 20 秒内没有停下，请稍后重试',
+        'rewind.failRejected': '宿主拒绝了撤回标记',
         'find.nav': '会话内查找',
         'find.placeholder': '在会话中查找',
         'find.regexPlaceholder': '正则表达式',
@@ -102,43 +140,93 @@ window.__ModuleLoader__.load({
         'find.next': '下一个',
         'find.close': '关闭查找',
         'find.regex': '正则',
-        'find.regexOn': '正则模式已开：不区分大小写',
+        'find.regexOn': '正则模式：写错就地报错',
         'find.badRegex': '正则无效：{error}',
-        'find.hint': 'Enter 下一个 · Shift+Enter 上一个 · Esc 关闭',
+        'find.expandFailed': '折叠块没有展开，跳转已取消',
+        'find.filter.all': '全部',
+        'find.filter.user': '用户',
+        'find.filter.assistant': '助手',
+        'find.filter.reasoning': '思考',
+        'find.filter.tool': '工具',
+        'find.role.user': '用户',
+        'find.role.assistant': '助手',
+        'find.role.reasoning': '思考',
+        'find.role.tool': '工具',
+        'find.role.other': '其他',
+        'find.caseSensitive': '区分大小写',
+        'find.caseSensitiveLabel': 'Aa',
+        'find.wholeWord': '全词匹配：只认两侧不是字母、数字、下划线的命中',
+        'find.wholeWordLabel': '词',
+        'find.turn': '第 {turn} 回合',
+        'find.more': '还有 {count} 条未显示',
+        'find.outsideList': '当前第 {index} 条不在列表里',
         'rewind.nav': '撤回',
         'rewind.action': '撤回这条消息',
         'rewind.confirm': '确认撤回',
         'rewind.confirmHint': '再点一次确认：撤回这条及之后 {count} 条',
-        footer: '设置保存在 {path}。改动即时生效，不需要保存按钮。',
+        'rewind.restored': '已恢复 {count} 个文件',
+        'rewind.restoredSkipped': '已恢复 {restored} 个文件，跳过 {skipped} 个',
+        'rewind.restoreNothing': '没有可恢复的文件（跳过 {skipped} 个）',
+        'rewind.restorePartialFailed': '恢复文件：成功 {restored} 个，失败 {failed} 个',
+        'rewind.restoreFailed': '恢复文件失败：{error}',
+        'rewind.restoreFailedUnknown': '未知原因',
+        footer: '设置保存在 {path}；改动即时生效。',
         saveFailed: '保存失败：{error}',
         stillRunning: '请确认 DSH 仍在运行',
-        savedOn: '已启用',
-        savedOff: '已停用',
-        savedFeatureOn: '已开启该功能',
-        savedFeatureOff: '已关闭该功能',
+        savedOn: '已开启',
+        savedOff: '已关闭',
+        savedFeatureOn: '已开启',
+        savedFeatureOff: '已关闭',
         localeFallback: 'locale 服务不可用：界面文案固定中文',
       },
       en: {
         nav: 'Comfort',
         title: 'Comfort',
-        desc: 'Everyday conveniences in one plugin. Each feature has its own switch; the master switch only stops actions, so this page always opens.',
+        desc: 'Each feature has its own switch; the master switch only stops actions.',
         on: 'On',
         off: 'Off',
-        toggleAll: 'Enable plugin',
+        toggleAll: 'Enable',
         statusLoading: 'Loading…',
-        statusActive: '{count} feature(s) active',
-        statusOff: 'Off: all features disabled',
+        statusActive: '{count} active',
+        statusOff: 'Off',
         statusError: 'Connection error: {error}',
         masterTitle: 'Master switch',
-        masterDesc: 'Turning it off stops every feature; this page stays available so you can turn it back on.',
-        'feature.openNative.title': 'Open with the default app',
-        'feature.openNative.desc': 'Right-click a delivered card or an end-of-turn change card to open the original file in the system default app; left-click keeps the built-in preview and diff review.',
+        masterDesc: 'Turning it off stops every feature; this page stays available.',
+        'feature.openNative.title': 'Right-click to open',
+        'feature.openNative.titleShort': 'Open file',
+        'key.rightClick': 'Right-click',
+        'feature.openNative.desc': 'Cards and turn-end change cards: right-click → system app; left-click → preview / review.',
         'feature.find.title': 'Find in conversation',
-        'feature.find.desc': 'Ctrl+F opens a find bar that searches only the current conversation stream (code blocks and tool cards included), never inputs or the sidebar.',
+        'feature.find.desc': 'Ctrl+F searches the current conversation (code blocks and tool cards included), never inputs or the sidebar.',
+        'feature.find.list': 'Result list',
+        'feature.find.listDesc': 'Lists matches and context under the find bar; off keeps only the counter and the jump.',
+        'feature.find.listLimit': 'List rows',
+        'feature.find.listLimitHint': 'Matches beyond the limit still jump; they are just not listed.',
+        'feature.find.contextChars': 'Context length',
+        'feature.find.contextCharsHint': 'Characters shown around each match.',
+        'find.listLimitValue': '{value} rows',
+        'find.contextCharsValue': '{value} chars',
         'feature.rewind.title': 'Rewind a message',
-        'feature.rewind.desc': 'Every user message gets an ↶ action: withdraw that message and everything after it, and put the original text back in the composer; withdrawn turns are hidden in the UI.',
+        'feature.rewind.desc': 'Click ↶ next to a message to withdraw it and everything after; the text returns to the composer.',
+        'feature.rewind.confirm': 'Second-click confirmation',
+        'feature.rewind.confirmDesc': 'The first click only shows "Confirm"; a second click within 3 seconds performs it.',
         'feature.rewindRestore.title': 'Restore files on rewind',
-        'feature.rewindRestore.desc': 'Restores only text files the turn changed; binaries and shell writes are not covered. Off by default: a restore overwrites later edits.',
+        'feature.rewindRestore.desc': 'Text files only; a restore overwrites later edits, so it is off by default.',
+        'feature.rewindRestore.maxSize': 'Per-file limit',
+        'feature.rewindRestore.maxSizeHint': 'Files above the limit are skipped; a higher limit costs more memory.',
+        'feature.rewindRestore.maxSizeValue': '{value} MB',
+        'feature.workspaceOrder.title': 'Auto-order workspaces',
+        'feature.workspaceOrder.desc': 'Orders sidebar workspaces by the latest conversation; a manual drag order is overwritten.',
+        'workspace.pin': 'Pin project',
+        'workspace.unpin': 'Unpin project',
+        'workspace.pinFailed': 'Failed to update the pin',
+        'workspace.pinned': 'Pinned',
+        'rewind.attachmentSkipped': 'Skipped {count} oversized file(s)',
+        'rewind.actionLatest': 'Rewind the latest message',
+        'rewind.failed': 'Rewind failed: {reason}',
+        'rewind.failNotLive': 'The session is closed and cannot be rewound',
+        'rewind.failBusy': 'The running turn did not stop within 20 seconds',
+        'rewind.failRejected': 'The host rejected the rewind marker',
         'find.nav': 'Find in conversation',
         'find.placeholder': 'Find in conversation',
         'find.regexPlaceholder': 'Regular expression',
@@ -147,20 +235,43 @@ window.__ModuleLoader__.load({
         'find.next': 'Next',
         'find.close': 'Close find',
         'find.regex': 'Regex',
-        'find.regexOn': 'Regex mode on: case-insensitive',
+        'find.regexOn': 'Regex mode: invalid patterns report inline',
         'find.badRegex': 'Invalid regex: {error}',
-        'find.hint': 'Enter next · Shift+Enter previous · Esc close',
+        'find.expandFailed': 'The collapsed block did not open; the jump was cancelled',
+        'find.filter.all': 'All',
+        'find.filter.user': 'You',
+        'find.filter.assistant': 'Assistant',
+        'find.filter.reasoning': 'Thinking',
+        'find.filter.tool': 'Tools',
+        'find.role.user': 'You',
+        'find.role.assistant': 'Assistant',
+        'find.role.reasoning': 'Thinking',
+        'find.role.tool': 'Tool',
+        'find.role.other': 'Other',
+        'find.caseSensitive': 'Match case',
+        'find.caseSensitiveLabel': 'Aa',
+        'find.wholeWord': 'Whole word: only matches not touching letters, digits, or underscores',
+        'find.wholeWordLabel': 'W',
+        'find.turn': 'Turn {turn}',
+        'find.more': '{count} more not shown',
+        'find.outsideList': 'Current #{index} is outside the list',
         'rewind.nav': 'Rewind',
         'rewind.action': 'Rewind this message',
         'rewind.confirm': 'Confirm',
         'rewind.confirmHint': 'Click again to rewind this and {count} later message(s)',
-        footer: 'Settings live in {path}. Changes apply immediately; there is no save button.',
+        'rewind.restored': 'Restored {count} file(s)',
+        'rewind.restoredSkipped': 'Restored {restored} file(s), skipped {skipped}',
+        'rewind.restoreNothing': 'Nothing to restore ({skipped} skipped)',
+        'rewind.restorePartialFailed': 'Restore: {restored} restored, {failed} failed',
+        'rewind.restoreFailed': 'Restore failed: {error}',
+        'rewind.restoreFailedUnknown': 'unknown error',
+        footer: 'Settings live in {path}; changes apply immediately.',
         saveFailed: 'Save failed: {error}',
         stillRunning: 'Make sure DSH is still running',
-        savedOn: 'Enabled',
-        savedOff: 'Disabled',
-        savedFeatureOn: 'Feature enabled',
-        savedFeatureOff: 'Feature disabled',
+        savedOn: 'On',
+        savedOff: 'Off',
+        savedFeatureOn: 'On',
+        savedFeatureOff: 'Off',
         localeFallback: 'locale service unavailable: UI text stays in Chinese',
       },
     }
@@ -203,6 +314,16 @@ window.__ModuleLoader__.load({
     }
 
     /**
+     * 读一个配置键的当前值（缺省时返回 fallback）。
+     * 传给 chunk 的是这个函数而不是快照：chunk 只在页面加载时 mount 一次，
+     * 用快照会让改设置必须刷新页面才生效。
+     */
+    function setting (key, fallback) {
+      const value = state.settings[key]
+      return value === undefined ? fallback : value
+    }
+
+    /**
      * 改动卡把绝对路径挂在 `aria-describedby` 指向的隐藏节点里（源码 ChangedFiles.tsx），
      * 不在 title 上。一个按钮可能关联多个 id，取第一个能解析成绝对路径的。
      */
@@ -224,18 +345,29 @@ window.__ModuleLoader__.load({
       error: null,
       version: '',
       settings: {
+        // 与 src/constants.js 的 DEFAULTS 保持一致：首次 /state 返回前用它们兜底。
+        // 只放这里会漏键，漏掉的键在首帧按各自 fallback 显示，可能与真实值不一致。
         enabled: true,
         openNative: true,
         findEnabled: true,
+        findList: true,
+        findListLimit: 100,
+        findContextChars: 50,
         rewindEnabled: true,
+        rewindConfirm: true,
         rewindRestoreFiles: false,
+        rewindMaxFileMB: 16,
+        autoOrderWorkspaces: true,
       },
       features: {
         'open-native': true,
         find: true,
         rewind: true,
         'rewind-restore': false,
+        'workspace-order': true,
       },
+      /** 置顶的工作区 id，按置顶先后；右键菜单据此显示「置顶 / 取消置顶」。 */
+      pinnedWorkspaces: [],
       settingsPath: '',
     }
     const listeners = new Set()
@@ -253,12 +385,14 @@ window.__ModuleLoader__.load({
           version: j.version || '',
           settings: { ...state.settings, ...(j.settings || {}) },
           features: j.features || state.features,
+          pinnedWorkspaces: Array.isArray(j.pinnedWorkspaces) ? j.pinnedWorkspaces : state.pinnedWorkspaces,
           settingsPath: j.settingsPath || state.settingsPath,
         }
       } catch (e) {
         state = { ...state, loading: false, error: (e && e.message) || '无法连接宿主路由' }
       }
       emit()
+      syncWorkspacePinMarks()
     }
 
     async function save (patch) {
@@ -278,6 +412,112 @@ window.__ModuleLoader__.load({
         error: null,
       }
       emit()
+      return j
+    }
+
+    /** 当前工作区是否置顶（右键菜单据此显示动作）。 */
+    function isWorkspacePinned (workspaceId) {
+      return typeof workspaceId === 'string'
+        && Array.isArray(state.pinnedWorkspaces)
+        && state.pinnedWorkspaces.includes(workspaceId)
+    }
+
+    // ── 置顶项目的视觉标记：图钉 + 标题加粗 ───────────────────────────────
+    const PIN_STYLE_ID = 'dsh-comfort-workspace-pin-style'
+    const PIN_MARK_ATTR = 'data-comfort-workspace-pin'
+    const PIN_ROW_ATTR = 'data-comfort-pinned'
+    /** 14px 实心图钉，与宿主会话置顶指示器同款视觉。 */
+    const PIN_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">'
+      + '<path d="M9 4h6l-1 5 4 4v2H6v-2l4-4-1-5z"/>'
+      + '<path d="M12 15v6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>'
+    let pinObserver = null
+    let pinSyncScheduled = false
+    /** 视觉标记是否仍在生效：卸载后排队中的微任务与在途请求都不该再插图钉。 */
+    let pinsAlive = false
+
+    function ensurePinStyle () {
+      if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return
+      if (typeof document.head === 'undefined' || typeof document.createElement !== 'function') return
+      if (document.getElementById(PIN_STYLE_ID) !== null) return
+      const style = document.createElement('style')
+      style.id = PIN_STYLE_ID
+      style.textContent = [
+        `[${PIN_MARK_ATTR}] { display: inline-flex; align-items: center; flex: none; line-height: 0;`,
+        '  color: var(--dsw-alias-label-secondary, rgba(140,140,150,1)); }',
+        // 标题加粗：宿主 CSS module 的类名带 projectText / title，选择器比只靠行属性更稳
+        `[data-row-key^="workspace:"][${PIN_ROW_ATTR}="true"] [class*="projectText"] [class*="title"] {`,
+        '  font-weight: 600; }',
+      ].join('\n')
+      document.head.appendChild(style)
+    }
+
+    /** 从行根的 data-row-key 解析工作区 id。 */
+    function workspaceIdOfRow (row) {
+      const key = row.getAttribute('data-row-key')
+      if (typeof key !== 'string' || !key.startsWith('workspace:')) return null
+      const id = key.slice('workspace:'.length)
+      return id === '' ? null : id
+    }
+
+    /** 给一行加/去掉置顶标记；幂等，重复调用不会插第二个图钉。 */
+    function applyPinMark (row, pinned) {
+      const existing = row.querySelector(`[${PIN_MARK_ATTR}]`)
+      if (!pinned) {
+        if (existing !== null) existing.remove()
+        row.removeAttribute(PIN_ROW_ATTR)
+        return
+      }
+      row.setAttribute(PIN_ROW_ATTR, 'true')
+      if (existing !== null) return
+      const mark = document.createElement('span')
+      mark.setAttribute(PIN_MARK_ATTR, '')
+      mark.setAttribute('role', 'img')
+      mark.title = t('workspace.pinned')
+      mark.setAttribute('aria-label', mark.title)
+      mark.innerHTML = PIN_SVG
+      // 行根是横向 flex；标题容器可能是纵向布局，插进去会换行。
+      // 所以插到「标题容器之前」——即 folder 图标与标题文字之间。
+      const text = row.querySelector('[class*="projectText"]')
+      if (text !== null && text.parentElement !== null) text.parentElement.insertBefore(mark, text)
+      else row.appendChild(mark)
+    }
+
+    /** 按当前置顶集合刷新左侧所有项目行；React 重渲染后由 observer 再补。 */
+    function syncWorkspacePinMarks () {
+      if (!pinsAlive) return
+      if (typeof document === 'undefined' || typeof document.querySelectorAll !== 'function') return
+      const pinned = new Set(Array.isArray(state.pinnedWorkspaces) ? state.pinnedWorkspaces : [])
+      for (const row of document.querySelectorAll('[data-row-key^="workspace:"]')) {
+        const id = workspaceIdOfRow(row)
+        if (id === null) continue
+        applyPinMark(row, pinned.has(id))
+      }
+    }
+
+    function schedulePinSync () {
+      if (pinSyncScheduled) return
+      pinSyncScheduled = true
+      queueMicrotask(() => {
+        pinSyncScheduled = false
+        // 微任务可能排在清理之后：observer 已断开就说明插件卸载了，不能再同步
+        if (pinObserver === null) return
+        syncWorkspacePinMarks()
+      })
+    }
+
+    /** 置顶 / 取消置顶：写宿主数据文件，并让宿主立刻重排一次。 */
+    async function setWorkspacePinned (workspaceId, pinned) {
+      const r = await fetch(API + '/workspace/pin', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ workspaceId, pinned }),
+      })
+      let j = null
+      try { j = await r.json() } catch { /* 非 JSON 响应按失败处理 */ }
+      if (!r.ok || !j || j.ok === false) throw new Error((j && j.error) || ('HTTP ' + r.status))
+      if (Array.isArray(j.pinnedWorkspaces)) state = { ...state, pinnedWorkspaces: j.pinnedWorkspaces }
+      emit()
+      syncWorkspacePinMarks()
       return j
     }
 
@@ -571,8 +811,21 @@ window.__ModuleLoader__.load({
       )
     }
     // 模板优先：通用键全部来自 S_BASE，这里只放本插件特有的结构样式。
+    /** 操作键帽：把「右键」「左键」这类操作词从说明文字里挑出来，视觉上先看到它。 */
+    const KEYCAP = {
+      display: 'inline-block', fontFamily: C.mono, fontSize: '11px', lineHeight: 1.4,
+      padding: '1px 6px', borderRadius: '4px',
+      border: '1px solid ' + C.border, background: 'rgba(130,130,140,0.14)',
+    }
+    /** 键帽与文字同一行的容器。 */
+    const KEYCAP_ROW = { display: 'inline-flex', alignItems: 'center', gap: '6px' }
     const S = {
       ...S_BASE,
+    }
+
+    /** 操作键帽：一个短操作词（右键 / 左键），用于在标题里突出操作方式。 */
+    function Keycap ({ children }) {
+      return h('span', { style: KEYCAP }, children)
     }
 
     // ═══ 5. 设置页（slot: settings.section）═════════════════════════════
@@ -590,13 +843,60 @@ window.__ModuleLoader__.load({
       )
     }
 
+    /** 图钉线框：未置顶。 */
+    function PinIcon ({ size }) {
+      const px = Number(size) || 16
+      return h('svg', {
+        width: px, height: px, viewBox: '0 0 24 24', fill: 'none',
+        stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round',
+        'aria-hidden': 'true',
+      },
+        h('path', { d: 'M9 4h6l-1 5 4 4v2H6v-2l4-4-1-5z' }),
+        h('path', { d: 'M12 15v6' }),
+      )
+    }
+
+    /** 实心图钉：已置顶。 */
+    function PinFilledIcon ({ size }) {
+      const px = Number(size) || 16
+      return h('svg', {
+        width: px, height: px, viewBox: '0 0 24 24', fill: 'currentColor',
+        stroke: 'currentColor', strokeWidth: 1.2, strokeLinejoin: 'round', 'aria-hidden': 'true',
+      },
+        h('path', { d: 'M9 4h6l-1 5 4 4v2H6v-2l4-4-1-5z' }),
+        h('path', { d: 'M12 15v6', fill: 'none', strokeWidth: 1.8, strokeLinecap: 'round' }),
+      )
+    }
+
     function SettingsCard () {
       const s = useStore()
       const [msg, setMsg] = useState(null)
+      /** 滑条拖动中的本地值（按配置键）：轮询回来之前以它为准，避免拖到一半被旧值弹回。 */
+      const [preview, setPreview] = useState({})
+      useEffect(() => {
+        const keys = Object.keys(preview)
+        if (keys.length === 0) return
+        const settled = keys.filter((key) => Number(s.settings[key]) === preview[key])
+        if (settled.length === 0) return
+        setPreview((prev) => {
+          const next = { ...prev }
+          for (const key of settled) delete next[key]
+          return next
+        })
+      }, [s.settings, preview])
 
+      /**
+       * 提示条定时器必须是单例：反复 flash 而不清旧定时器时，旧定时器会在拖拽中途把
+       * 提示条移除，下一次 onChange 又插回来——提示条不断占位/让位，页面就上下跳。
+       */
+      const flashTimer = useRef(null)
       const flash = (text, bad) => {
         setMsg({ text, bad })
-        window.setTimeout(() => setMsg(null), 2600)
+        if (flashTimer.current) clearTimeout(flashTimer.current)
+        flashTimer.current = window.setTimeout(() => {
+          flashTimer.current = null
+          setMsg(null)
+        }, 2600)
       }
 
       // 每次保存一个序号：连续改两处时，先发的响应回来不能盖掉后一次的结果
@@ -612,6 +912,36 @@ window.__ModuleLoader__.load({
           flash(t('saveFailed', { error: (e && e.message) || t('stillRunning') }), true)
         }
       }, [])
+
+      /**
+       * 滑条的拖拽保存：拖动中只更新本地值，停手 350ms 才写盘，且不弹保存提示。
+       * 拖动时逐次保存 + 逐次 flash 会让提示条反复出现，页面高度跟着变。
+       * 按配置键合并：连续拖第二个滑条时，前一个尚未落盘的值一起提交。
+       */
+      const saveTimer = useRef(null)
+      const pendingSaves = useRef({})
+      const scheduleSave = useCallback((key, value) => {
+        pendingSaves.current[key] = value
+        if (saveTimer.current) clearTimeout(saveTimer.current)
+        saveTimer.current = window.setTimeout(() => {
+          saveTimer.current = null
+          const patch = pendingSaves.current
+          pendingSaves.current = {}
+          if (Object.keys(patch).length > 0) void persist(patch)
+        }, 350)
+      }, [persist])
+
+      // 卸载时清掉两个定时器；拖拽中还没落盘的值立即保存，避免切页丢失
+      useEffect(() => () => {
+        if (flashTimer.current) clearTimeout(flashTimer.current)
+        if (saveTimer.current) {
+          clearTimeout(saveTimer.current)
+          saveTimer.current = null
+          const patch = pendingSaves.current
+          pendingSaves.current = {}
+          if (Object.keys(patch).length > 0) void persist(patch)
+        }
+      }, [persist])
 
       const enabled = Boolean(s.settings.enabled)
       const features = s.features || {}
@@ -631,15 +961,43 @@ window.__ModuleLoader__.load({
         ),
       })
 
-      /** 一张功能卡片：标题 + 说明 + 右侧开关 + 可选子项。 */
-      const featureCard = (id, children) => {
+      /** 一张功能卡片：标题 + 说明 + 右侧开关 + 可选子项；titleNode 用于带键帽的自定义标题。 */
+      const featureCard = (id, children, titleNode) => {
         const feature = FEATURES.find((item) => item.id === id)
         return h(Card, {
           key: id,
-          title: t(feature.titleKey),
+          title: titleNode ?? t(feature.titleKey),
           desc: t(feature.descKey),
           action: featureToggle(feature.settingsKey, feature.titleKey),
           children: children ?? null,
+        })
+      }
+
+      /**
+       * 数值配置的滑条。拖动中只更新本地预览值，停手 350ms 才写盘。
+       * 范围必须与宿主 `NUMBER_LIMITS` 一致，否则会出现「页面能拖、服务端拒绝」。
+       * @param {string} key - 配置键
+       * @param {string} labelKey / hintKey / valueKey - 文案键（valueKey 带 {value}）
+       * @param {number} min / max - 与宿主一致的取值范围
+       * @param {number} fallback - 设置缺失时的兜底值
+       * @param {boolean} disabled - 依赖的开关没开时只读
+       */
+      const numberSlider = (key, labelKey, hintKey, min, max, fallback, valueKey, disabled) => {
+        const raw = Number(s.settings[key])
+        const value = preview[key] ?? (Number.isInteger(raw) ? raw : fallback)
+        return h(Slider, {
+          label: t(labelKey),
+          value,
+          min,
+          max,
+          step: 1,
+          valueText: t(valueKey, { value }),
+          hint: t(hintKey),
+          disabled: Boolean(disabled),
+          onChange: (v) => {
+            setPreview((prev) => ({ ...prev, [key]: v }))
+            scheduleSave(key, v)
+          },
         })
       }
 
@@ -666,13 +1024,43 @@ window.__ModuleLoader__.load({
           }),
 
           h('div', { style: { display: 'grid', gap: '12px' } },
-            featureCard('open-native'),
-            featureCard('find'),
-            featureCard('rewind', h(Row, {
-              title: t('feature.rewindRestore.title'),
-              desc: t('feature.rewindRestore.desc'),
-              control: featureToggle('rewindRestoreFiles', 'feature.rewindRestore.title'),
-            })),
+            featureCard('open-native', null, h('span', { style: KEYCAP_ROW },
+              h(Keycap, null, t('key.rightClick')),
+              h('span', null, t('feature.openNative.titleShort')),
+            )),
+            featureCard('find', h(Stack, { gap: '12px' },
+              h(Row, {
+                title: t('feature.find.list'),
+                desc: t('feature.find.listDesc'),
+                control: featureToggle('findList', 'feature.find.list'),
+              }),
+              numberSlider(
+                'findListLimit', 'feature.find.listLimit', 'feature.find.listLimitHint',
+                20, 500, DEFAULT_FIND_LIST_LIMIT, 'find.listLimitValue', !Boolean(s.settings.findList),
+              ),
+              numberSlider(
+                'findContextChars', 'feature.find.contextChars', 'feature.find.contextCharsHint',
+                20, 200, DEFAULT_FIND_CONTEXT_CHARS, 'find.contextCharsValue', !Boolean(s.settings.findList),
+              ),
+            )),
+            featureCard('rewind', h(Stack, { gap: '12px' },
+              h(Row, {
+                title: t('feature.rewind.confirm'),
+                desc: t('feature.rewind.confirmDesc'),
+                control: featureToggle('rewindConfirm', 'feature.rewind.confirm'),
+              }),
+              h(Row, {
+                title: t('feature.rewindRestore.title'),
+                desc: t('feature.rewindRestore.desc'),
+                control: featureToggle('rewindRestoreFiles', 'feature.rewindRestore.title'),
+              }),
+              numberSlider(
+                'rewindMaxFileMB', 'feature.rewindRestore.maxSize', 'feature.rewindRestore.maxSizeHint',
+                1, 256, DEFAULT_MAX_FILE_MB, 'feature.rewindRestore.maxSizeValue',
+                !Boolean(s.settings.rewindRestoreFiles),
+              ),
+            )),
+            featureCard('workspace-order'),
           ),
         ],
       })
@@ -696,7 +1084,7 @@ window.__ModuleLoader__.load({
       }
     }
 
-    const inject = ['slots', 'locale', 'remote', 'remote.session']
+    const inject = ['slots', 'locale', 'remote', 'remote.session', 'contextMenus']
 
     /** 交给宿主用系统默认程序打开。返回是否已受理（调用本身是异步的）。 */
     function openWithDefaultApp (ctx, path) {
@@ -794,15 +1182,70 @@ window.__ModuleLoader__.load({
       // 卡片入口：present 左键 + 改动卡右键
       ctx.effect(() => installCardHooks(ctx), 'dsh-comfort-card-hooks')
 
+      // 置顶项目的视觉标记（图钉 + 标题加粗）：DOM 增强，React 重渲染后由 observer 补回
+      ctx.effect(() => {
+        if (typeof document === 'undefined' || typeof document.querySelectorAll !== 'function') {
+          return () => {}
+        }
+        pinsAlive = true
+        ensurePinStyle()
+        syncWorkspacePinMarks()
+        if (typeof MutationObserver === 'function' && document.body !== null) {
+          pinObserver = new MutationObserver(() => schedulePinSync())
+          pinObserver.observe(document.body, { childList: true, subtree: true })
+        }
+        return () => {
+          pinsAlive = false
+          if (pinObserver !== null) {
+            pinObserver.disconnect()
+            pinObserver = null
+          }
+          for (const mark of document.querySelectorAll(`[${PIN_MARK_ATTR}]`)) mark.remove()
+          for (const row of document.querySelectorAll(`[${PIN_ROW_ATTR}]`)) row.removeAttribute(PIN_ROW_ATTR)
+          document.getElementById(PIN_STYLE_ID)?.remove()
+        }
+      }, 'dsh-comfort-workspace-pins')
+
+      // 工作区右键菜单：置顶 / 取消置顶（宿主 contextMenus 服务，缺服务时静默跳过）
+      ctx.effect(() => {
+        if (!ctx.contextMenus || typeof ctx.contextMenus.register !== 'function') return () => {}
+        return ctx.contextMenus.register({
+          id: 'dsh-comfort.workspace-pin',
+          target: 'workspace',
+          // 排在「重命名」(100) 之前
+          order: 80,
+          resolve: ({ workspaceId }) => {
+            const pinned = isWorkspacePinned(workspaceId)
+            return [{
+              id: pinned ? 'unpin' : 'pin',
+              label: t(pinned ? 'workspace.unpin' : 'workspace.pin'),
+              icon: { key: pinned ? 'comfort.workspace.unpin' : 'comfort.workspace.pin' },
+              failureLabel: t('workspace.pinFailed'),
+              run: () => setWorkspacePinned(workspaceId, !pinned),
+            }]
+          },
+        })
+      }, 'dsh-comfort-workspace-pin')
+
+      // 菜单图标：两个 key 注册到 contextMenu.icon
+      if (ctx.slots && typeof ctx.slots.inject === 'function') {
+        ctx.effect(() => ctx.slots.inject('contextMenu.icon', function * () {
+          yield ctx.slots.register({ name: 'contextMenu.icon', key: 'comfort.workspace.pin' }, PinIcon)
+          yield ctx.slots.register({ name: 'contextMenu.icon', key: 'comfort.workspace.unpin' }, PinFilledIcon)
+        }), 'dsh-comfort-workspace-pin-icons')
+      }
+
       // 功能三：会话内查找（独立 chunk；加载失败只影响查找，不影响其他功能）
-      if (featureOn('find') && typeof require.async === 'function') {
+      // 总是加载：只在开关打开时加载会让「首次关着、之后开启」必须刷新页面才生效；
+      // chunk 内部每次按键都现读 featureOn('find')，关着时不接管。
+      if (typeof require.async === 'function') {
         ctx.effect(() => {
           let disposed = false
           let disposeFind = null
           require.async('./client.find.js')
             .then((mod) => {
               if (disposed) return
-              disposeFind = mod.mount(ctx, { h, S, C, t, featureOn })
+              disposeFind = mod.mount(ctx, { t, featureOn, setting })
             })
             .catch((error) => console.warn(LOG, '查找功能加载失败：', error))
           return () => {
@@ -820,7 +1263,7 @@ window.__ModuleLoader__.load({
           require.async('./client.rewind.js')
             .then((mod) => {
               if (disposed) return
-              disposeRewind = mod.mount(ctx, { t, featureOn })
+              disposeRewind = mod.mount(ctx, { t, featureOn, setting })
             })
             .catch((error) => console.warn(LOG, '撤回功能加载失败：', error))
           return () => {

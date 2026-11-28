@@ -69,24 +69,51 @@ check('入口使用 ctx.effect 注册生命周期', () => assert.ok(entry.includ
 
 // ── 3. 设置白名单 ─────────────────────────────────────────────────────────
 const { sanitize, resolveOptions, settingsPath, loadSettings } = await import(pathToFileURL(join(ROOT, 'src', 'settings.js')).href)
-const { FEATURES, DEFAULTS, VERSION } = await import(pathToFileURL(join(ROOT, 'src', 'constants.js')).href)
+const { FEATURES, DEFAULTS, VERSION, NUMBER_LIMITS } = await import(pathToFileURL(join(ROOT, 'src', 'constants.js')).href)
 
 check('VERSION 与 package.json 一致', () => assert.equal(VERSION, pkg.version))
-check('默认值五个键齐全', () =>
+check('整数默认值都有范围', () => {
+  for (const [key, value] of Object.entries(DEFAULTS)) {
+    if (Number.isInteger(value)) {
+      assert.ok(NUMBER_LIMITS[key] !== undefined, `${key} 是整数默认值但缺 NUMBER_LIMITS（会静默存不进去）`)
+    }
+  }
+})
+check('chunk 与设置页的兜底值跟 DEFAULTS 一致', () => {
+  const chunk = read('client.find.js')
+  assert.ok(chunk.includes(`const DEFAULT_LIST_LIMIT = ${DEFAULTS.findListLimit}`), '列表条数兜底值与 DEFAULTS 不一致')
+  assert.ok(chunk.includes(`const DEFAULT_CONTEXT_CHARS = ${DEFAULTS.findContextChars}`), '上下文兜底值与 DEFAULTS 不一致')
+  assert.ok(src.includes(`const DEFAULT_FIND_LIST_LIMIT = ${DEFAULTS.findListLimit}`), '设置页条数默认值与 DEFAULTS 不一致')
+  assert.ok(src.includes(`const DEFAULT_FIND_CONTEXT_CHARS = ${DEFAULTS.findContextChars}`), '设置页上下文默认值与 DEFAULTS 不一致')
+  assert.ok(src.includes(`const DEFAULT_MAX_FILE_MB = ${DEFAULTS.rewindMaxFileMB}`), '设置页文件上限默认值与 DEFAULTS 不一致')
+})
+check('默认值键集齐全', () =>
   assert.deepEqual(DEFAULTS, {
     enabled: true,
     openNative: true,
     findEnabled: true,
+    findList: true,
+    findListLimit: 100,
+    findContextChars: 50,
     rewindEnabled: true,
+    rewindConfirm: true,
     rewindRestoreFiles: false,
+    rewindMaxFileMB: 16,
+    autoOrderWorkspaces: true,
   }))
 check('sanitize 接受已知布尔键', () => {
   const allOff = {
     enabled: false,
     openNative: false,
     findEnabled: false,
+    findList: false,
+    findListLimit: 200,
+    findContextChars: 80,
     rewindEnabled: false,
+    rewindConfirm: false,
     rewindRestoreFiles: true,
+    rewindMaxFileMB: 32,
+    autoOrderWorkspaces: false,
   }
   const next = sanitize(allOff, DEFAULTS)
   assert.deepEqual(next, allOff)
@@ -99,9 +126,19 @@ check('sanitize 拒绝错误类型（回退原值）', () => {
   const next = sanitize({ enabled: 'yes', openNative: 1 }, DEFAULTS)
   assert.deepEqual(next, DEFAULTS)
 })
+check('sanitize 接受范围内数值、拒绝越界与错类型', () => {
+  assert.equal(sanitize({ rewindMaxFileMB: 64 }, DEFAULTS).rewindMaxFileMB, 64)
+  assert.equal(sanitize({ rewindMaxFileMB: 1 }, DEFAULTS).rewindMaxFileMB, 1)
+  assert.equal(sanitize({ rewindMaxFileMB: 256 }, DEFAULTS).rewindMaxFileMB, 256)
+  assert.equal(sanitize({ rewindMaxFileMB: 0 }, DEFAULTS).rewindMaxFileMB, DEFAULTS.rewindMaxFileMB)
+  assert.equal(sanitize({ rewindMaxFileMB: 999 }, DEFAULTS).rewindMaxFileMB, DEFAULTS.rewindMaxFileMB)
+  assert.equal(sanitize({ rewindMaxFileMB: '64' }, DEFAULTS).rewindMaxFileMB, DEFAULTS.rewindMaxFileMB)
+})
 check('resolveOptions 填默认值', () => assert.deepEqual(resolveOptions(undefined), DEFAULTS))
 check('resolveOptions 类型错误 fail-loud', () => {
   assert.throws(() => resolveOptions({ enabled: 'yes' }), /must be a boolean/)
+  assert.throws(() => resolveOptions({ rewindMaxFileMB: 0 }), /rewindMaxFileMB/)
+  assert.throws(() => resolveOptions({ rewindMaxFileMB: 257 }), /rewindMaxFileMB/)
   assert.throws(() => resolveOptions([]), /must be a mapping/)
 })
 
@@ -128,14 +165,16 @@ let applyError = null
 try { apply(ctx, undefined) } catch (error) { applyError = error }
 check('apply 在 mock ctx 下不抛错', () => assert.equal(applyError, null))
 
-check('注册了五条路由', () => assert.equal(registered.length, 5))
+check('注册了七条路由', () => assert.equal(registered.length, 7))
 check('路由路径符合前缀约定', () => {
   assert.deepEqual(registered.map((r) => r.path).sort(), [
     '/api/dsh-comfort/rewind',
     '/api/dsh-comfort/rewind/candidates',
     '/api/dsh-comfort/rewind/cuts',
+    '/api/dsh-comfort/rewind/file',
     '/api/dsh-comfort/set',
     '/api/dsh-comfort/state',
+    '/api/dsh-comfort/workspace/pin',
   ])
 })
 
@@ -183,7 +222,9 @@ check('GET state 带功能生效状态', () =>
     find: true,
     rewind: true,
     'rewind-restore': false,
+    'workspace-order': true,
   }))
+check('GET state 带置顶列表', () => assert.deepEqual(stateRes.json.pinnedWorkspaces, []))
 check('响应带 no-store', () => assert.equal(stateRes.headers['cache-control'], 'no-store'))
 
 const offRes = await call('/api/dsh-comfort/set', 'POST', JSON.stringify({ openNative: false }))
@@ -194,6 +235,7 @@ check('POST set 后功能状态变化', () =>
     find: true,
     rewind: true,
     'rewind-restore': false,
+    'workspace-order': true,
   }))
 check('POST set 已落盘', () => {
   const onDisk = JSON.parse(readFileSync(settingsPath(), 'utf8'))
@@ -214,6 +256,7 @@ check('总开关关闭时功能全部停用', () =>
     find: false,
     rewind: false,
     'rewind-restore': false,
+    'workspace-order': false,
   }))
 
 const badMaster = await call('/api/dsh-comfort/set', 'POST', JSON.stringify({ enabled: 'nope' }))
@@ -259,6 +302,35 @@ check('cuts 缺 sessionId 返回 400', () => {
 
 const candidatesNoSession = await call('/api/dsh-comfort/rewind/candidates', 'GET')
 check('candidates 缺 sessionId 返回 400', () => assert.equal(candidatesNoSession.status, 400))
+
+const fileNoSession = await call('/api/dsh-comfort/rewind/file', 'GET', undefined, 'seq=6&index=0')
+check('rewind/file 缺 sessionId 返回 400', () => {
+  assert.equal(fileNoSession.status, 400)
+  assert.equal(fileNoSession.json.reason, 'missing-session')
+})
+
+const fileBadIndex = await call('/api/dsh-comfort/rewind/file', 'GET', undefined, 'sessionId=s-1&seq=6')
+check('rewind/file 缺 index 返回 400', () => {
+  assert.equal(fileBadIndex.status, 400)
+  assert.equal(fileBadIndex.json.reason, 'bad-request')
+})
+
+const fileNoService = await call('/api/dsh-comfort/rewind/file', 'GET', undefined, 'sessionId=s-1&seq=6&index=0')
+check('rewind/file 无会话时返回 404 或 503', () => {
+  assert.ok(fileNoService.status === 404 || fileNoService.status === 503, `意外状态 ${fileNoService.status}`)
+})
+
+const pinBad = await call('/api/dsh-comfort/workspace/pin', 'POST', JSON.stringify({ workspaceId: 'w-1' }))
+check('workspace/pin 缺 pinned 返回 400', () => assert.equal(pinBad.status, 400))
+
+const pinOk = await call('/api/dsh-comfort/workspace/pin', 'POST', JSON.stringify({ workspaceId: 'w-1', pinned: true }))
+check('workspace/pin 置顶后返回列表', () => {
+  assert.equal(pinOk.status, 200)
+  assert.deepEqual(pinOk.json.pinnedWorkspaces, ['w-1'])
+})
+
+const unpinOk = await call('/api/dsh-comfort/workspace/pin', 'POST', JSON.stringify({ workspaceId: 'w-1', pinned: false }))
+check('workspace/pin 取消置顶', () => assert.deepEqual(unpinOk.json.pinnedWorkspaces, []))
 
 // 恢复可读的默认值，避免后续断言受上一次 set 影响
 await call('/api/dsh-comfort/set', 'POST', JSON.stringify(DEFAULTS))
@@ -325,6 +397,63 @@ check('Ctrl+F 是开关语义', () => {
   const chunk = read('client.find.js')
   assert.ok(chunk.includes('if (state.open) close()'), 'Ctrl+F 未实现再次按下关闭')
 })
+check('查找跳转有兜底与诊断', () => {
+  const chunk = read('client.find.js')
+  assert.ok(chunk.includes('scrollMarkIntoView'), '缺少按滚动容器定位')
+  assert.ok(chunk.includes('diagnoseJump'), '缺少跳转失败诊断')
+  assert.ok(chunk.includes('runSearch(state.query, state.regex, false)'), '高亮被重渲染擦除后未重扫')
+})
+check('折叠块命中先展开再跳转', () => {
+  const chunk = read('client.find.js')
+  assert.ok(chunk.includes("getAttribute('hidden') === 'until-found'"), '未识别宿主可展开的折叠块')
+  assert.ok(chunk.includes("value !== 'until-found'"), '其它 hidden 未继续跳过（会搜到真正隐藏的内容）')
+  assert.ok(chunk.includes('[aria-hidden="true"]'), '装饰性 aria-hidden 内容未跳过')
+  assert.ok(chunk.includes("new Event('beforematch'"), '未派发宿主监听的 beforematch')
+  assert.ok(chunk.includes('foldLayersOf'), '缺少折叠层收集')
+  assert.ok(chunk.includes('recoverMark'), '展开后未重新定位命中')
+  assert.ok(chunk.includes('find.expandFailed'), '展开失败没有提示')
+  assert.ok(chunk.includes('高亮切分失败，跳过该节点'), '单个节点切分失败未隔离（会拖垮整次搜索）')
+})
+check('查找结果列表与过滤', () => {
+  const chunk = read('client.find.js')
+  assert.ok(chunk.includes('LIST_LIMIT'), '缺少结果列表条数上限')
+  assert.ok(chunk.includes('CONTEXT_CHARS'), '缺少上下文截取长度')
+  assert.ok(chunk.includes('previousSibling'), '上下文未从切分前的兄弟节点取')
+  assert.ok(chunk.includes('data-comfort-find-item'), '缺少结果列表项标记')
+  assert.ok(chunk.includes('roleOf'), '缺少角色判定')
+  assert.ok(chunk.includes(`el.closest('[data-variant="think"]')`), '思维链未按思维链容器判定')
+  assert.ok(chunk.includes('data-chat-flow-kind'), '未区分消息流类型')
+  assert.ok(chunk.includes('ROLE_FILTERS'), '缺少角色过滤选项')
+  assert.ok(chunk.includes('wordBoundary'), '缺少全词匹配')
+  assert.ok(chunk.includes("caseSensitive ? 'g' : 'gi'"), '正则模式未跟随大小写开关')
+  assert.ok(chunk.includes("key === 'arrowdown'"), '缺少列表键盘导航')
+  assert.ok(chunk.includes('find.outsideList'), '激活项超出列表时没有提示')
+  assert.ok(chunk.includes('width: BAR_WIDTH'), '查找条宽度未固定（内容变化会让条宽与位置跳动）')
+  assert.ok(chunk.includes("boxSizing: 'border-box'"), '固定宽度未含内边距，会溢出计算')
+  assert.ok(chunk.includes('scrollbarGutter'), '结果列表未预留滚动条槽位，会出现横向抖动')
+  assert.ok(chunk.includes("gridTemplateColumns: '52px 64px"), '结果行前两列未定宽，摘要起点会跳')
+  assert.ok(/function close \(\) \{[\s\S]*?entries: \[\]/.test(chunk), '关闭查找未清空结果条目（重开时列表与计数会矛盾）')
+  assert.ok(/function close \(\) \{[\s\S]*?clearTimeout\(debounce\)/.test(chunk), '关闭查找未取消防抖（关闭后仍会插高亮）')
+  assert.ok(/function runSearch \([\s\S]*?diagnosedJump = false/.test(chunk), '重扫未重置跳转诊断')
+})
+check('查找 chunk 总是加载且 deps 收敛', () => {
+  const chunk = read('client.find.js')
+  assert.ok(!/if \(featureOn\('find'\) && typeof require\.async/.test(src), '查找 chunk 仍按开关加载（首次关闭时启用需刷新页面）')
+  assert.ok(src.includes("mod.mount(ctx, { t, featureOn, setting })"), '查找 chunk deps 未收敛')
+  assert.ok(!src.includes('mod.mount(ctx, { h, S, C, t, featureOn, setting })'), '查找 chunk 仍在传未使用的样式依赖')
+  assert.ok(chunk.includes('let featureOn = () => true'), 'chunk 缺少 featureOn 兜底')
+  assert.ok(chunk.includes("if (typeof deps.featureOn === 'function') featureOn = deps.featureOn"), 'chunk 未接收 featureOn')
+})
+check('客户端初始设置键集完整', () => {
+  for (const key of ['findList', 'findListLimit', 'findContextChars', 'rewindConfirm', 'rewindMaxFileMB', 'autoOrderWorkspaces']) {
+    assert.ok(src.includes(`        ${key}:`), `初始 settings 缺 ${key}`)
+  }
+})
+check('置顶标记卸载后不再插回', () => {
+  assert.ok(src.includes('let pinsAlive = false'), '缺少置顶标记存活标志')
+  assert.ok(src.includes('if (!pinsAlive) return'), '同步函数未检查存活标志')
+  assert.ok(src.includes('if (pinObserver === null) return'), '微任务未检查 observer 是否已断开')
+})
 check('chunk 在 files 白名单里', () => {
   assert.ok(pkg.files.includes('client.find.js'))
   assert.ok(pkg.files.includes('client.rewind.js'))
@@ -338,6 +467,26 @@ check('撤回 chunk 声明正确', () => {
   assert.ok(chunk.includes("'conversation.chat.turnTail'"), '缺少 session 桥')
   assert.ok(chunk.includes('MutationObserver'), '缺少 DOM 观察')
   assert.ok(chunk.includes('data-composer-input'), '缺少输入框回填')
+  assert.ok(chunk.includes('inputActions.setDraft'), '缺少宿主 setDraft 回填通道')
+  assert.ok(chunk.includes('props.inputActions'), 'session 桥未读取宿主 inputActions')
+  assert.ok(chunk.includes('remote.session'), '缺少远程会话通道')
+  assert.ok(chunk.includes('session.attachment'), '图片回填未走宿主 remote 通道')
+  assert.ok(chunk.includes('refillAttachments'), '缺少附件回填')
+  assert.ok(chunk.includes('new DataTransfer()'), '缺少附件粘贴通道')
+  assert.ok(chunk.includes('restoreNoticeOf'), '缺少恢复结果文案')
+  assert.ok(chunk.includes('showToast'), '缺少恢复结果提示')
+  assert.ok(chunk.includes('ensureCandidatesForTurn'), '缺少新回合的候选补拉')
+  assert.ok(chunk.includes('lastTailSeq'), '缺少回合结束时的候选补拉')
+  assert.ok(chunk.includes("attributeFilter: ['data-chat-turn']"), '未监听回合号属性变化')
+  assert.ok(chunk.includes('scheduleUnmappedRetry'), '缺少回合号缺失时的重扫')
+  assert.ok(chunk.includes('diagnoseUnmappedRow'), '缺少回合号缺失时的诊断')
+  assert.ok(chunk.includes('pairUnmappedRow'), '缺少无回合号消息的唯一配对')
+  assert.ok(chunk.includes('all[all.length - 1] !== rows[0]'), '配对未限制为最后一条用户行')
+  assert.ok(chunk.includes('rewind.actionLatest'), '缺少「撤回最新一条」提示')
+  assert.ok(chunk.includes('rewindFailureReason'), '缺少撤回失败原因映射')
+  assert.ok(chunk.includes('rewind.attachmentSkipped'), '缺少过大文件跳过提示')
+  assert.ok(chunk.includes('void refreshCuts()'), '缺少并发撤回后的全量校正')
+  assert.ok(chunk.includes('res.status === 413'), '未处理文件超限响应')
   assert.ok(chunk.includes('data-comfort-rewind-btn'), '缺少按钮幂等标记')
   assert.ok(chunk.includes('data-confirm'), '缺少二次确认状态')
   assert.ok(chunk.includes('rewind.confirmHint'), '缺少撤回范围提示')
@@ -347,6 +496,73 @@ check('撤回 chunk 声明正确', () => {
 check('主模块用 require.async 加载 chunk', () =>
   assert.ok(src.includes("require.async('./client.find.js')")))
 check('chunk 加载失败有兜底', () => assert.ok(src.includes('查找功能加载失败')))
+check('设置页提供数值滑条与预览', () => {
+  assert.ok(src.includes('feature.rewindRestore.maxSize'), '缺少上限标签')
+  assert.ok(src.includes('DEFAULT_MAX_FILE_MB'), '缺少默认上限常量')
+  assert.ok(src.includes('rewindMaxFileMB'), '缺少上限设置键')
+  assert.ok(src.includes('Slider'), '缺少滑条组件')
+  assert.ok(src.includes('numberSlider'), '缺少数值滑条工厂')
+  assert.ok(src.includes('const [preview'), '缺少拖动中的本地值')
+  assert.ok(src.includes('flashTimer'), '提示条定时器未单例化（拖动会抖）')
+  assert.ok(src.includes('scheduleSave'), '滑条未防抖保存')
+  assert.ok(src.includes('pendingSaves'), '滑条拖拽值未记录')
+})
+check('设置页暴露查找外观与撤回确认', () => {
+  assert.ok(src.includes("'findListLimit'"), '缺少列表条数设置')
+  assert.ok(src.includes("'findContextChars'"), '缺少上下文长度设置')
+  assert.ok(src.includes("featureToggle('findList'"), '缺少结果列表开关')
+  assert.ok(src.includes("featureToggle('rewindConfirm'"), '缺少撤回二次确认开关')
+  assert.ok(src.includes('DEFAULT_FIND_LIST_LIMIT'), '缺少条数默认值')
+  assert.ok(src.includes('DEFAULT_FIND_CONTEXT_CHARS'), '缺少上下文默认值')
+  assert.ok(src.includes('function setting ('), '缺少配置读取器')
+  assert.ok(src.includes('setting })'), '配置读取器未传给 chunk')
+})
+check('查找 chunk 读设置而不是快照', () => {
+  const chunk = read('client.find.js')
+  assert.ok(chunk.includes("readSetting('findListLimit'"), '列表条数未读设置')
+  assert.ok(chunk.includes("readSetting('findContextChars'"), '上下文长度未读设置')
+  assert.ok(chunk.includes("readSetting('findList'"), '结果列表开关未读设置')
+  assert.ok(chunk.includes('deps.setting'), 'mount 未接收配置读取器')
+})
+check('撤回二次确认受设置控制', () => {
+  const chunk = read('client.rewind.js')
+  assert.ok(chunk.includes('confirmEnabled'), '缺少二次确认开关读取')
+  assert.ok(chunk.includes("readSetting('rewindConfirm'"), '未读 rewindConfirm')
+  assert.ok(chunk.includes('deps.setting'), 'mount 未接收配置读取器')
+})
+check('数值配置范围与设置页一致', () => {
+  assert.deepEqual(NUMBER_LIMITS.findListLimit, { min: 20, max: 500 })
+  assert.deepEqual(NUMBER_LIMITS.findContextChars, { min: 20, max: 200 })
+  assert.ok(src.includes('20, 500, DEFAULT_FIND_LIST_LIMIT'), '条数滑条范围与宿主不一致')
+  assert.ok(src.includes('20, 200, DEFAULT_FIND_CONTEXT_CHARS'), '上下文滑条范围与宿主不一致')
+})
+check('文件回读路由带同源校验', () => {
+  const routes = read('src/routes.js')
+  const start = routes.indexOf("path: '/api/dsh-comfort/rewind/file'")
+  assert.ok(start > 0, '缺少 file 路由')
+  assert.ok(routes.slice(start, start + 600).includes('requireSameOrigin'), 'file 路由缺同源校验')
+})
+check('设置页提供工作区自动排序卡片', () => {
+  assert.ok(src.includes('feature.workspaceOrder.title'), '缺少工作区排序标题')
+  assert.ok(src.includes('autoOrderWorkspaces'), '缺少工作区排序设置键')
+})
+check('工作区右键菜单注册置顶动作', () => {
+  assert.ok(src.includes("target: 'workspace'"), '缺少工作区菜单目标')
+  assert.ok(src.includes("'dsh-comfort.workspace-pin'"), '缺少置顶菜单项')
+  assert.ok(src.includes('comfort.workspace.pin'), '缺少置顶图标 key')
+  assert.ok(src.includes('setWorkspacePinned'), '缺少置顶写操作')
+})
+check('置顶项目有视觉标记', () => {
+  assert.ok(src.includes('data-comfort-workspace-pin'), '缺少图钉标记')
+  assert.ok(src.includes('data-comfort-pinned'), '缺少置顶行属性')
+  assert.ok(src.includes('syncWorkspacePinMarks'), '缺少标记同步')
+  assert.ok(src.includes("'workspace.pinned'"), '缺少置顶 tooltip 文案')
+})
+check('宿主侧挂载工作区自动排序', () => {
+  const entry = read('index.js')
+  assert.ok(entry.includes('createWorkspaceOrder'), '未挂载工作区排序')
+  assert.ok(entry.includes('workspaceRegistry'), '未读取工作区注册表')
+})
 
 /** 取 `const X = { ... }` 外层块的键名集合。 */
 function keysOf (name) {

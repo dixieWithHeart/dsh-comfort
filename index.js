@@ -19,6 +19,8 @@ import { resolveOptions, loadSettings, saveSettings, settingsPath } from './src/
 import { createArchive } from './src/archive.js'
 import { createCapture } from './src/capture.js'
 import { createRewind } from './src/rewind.js'
+import { createWorkspaceOrder } from './src/workspace-order.js'
+import { createWorkspacePins } from './src/workspace-pins.js'
 import { restoreTurn } from './src/restore.js'
 import { createRoutes } from './src/routes.js'
 
@@ -26,8 +28,8 @@ import { createRoutes } from './src/routes.js'
 export const name = 'dsh-comfort'
 
 /**
- * 宿主侧不依赖任何服务：三项能力都在浏览器半区。
- * 显式声明空数组，是为了让「有没有依赖」这件事在入口可见（契约 C03）。
+ * 宿主侧没有硬依赖：交互入口在浏览器半区，宿主侧只做可选的文件快照与附件读取
+ * （`ctx.get` 读不到时逐项降级）。显式声明空数组，是为了让「有没有依赖」在入口可见（契约 C03）。
  */
 export const inject = []
 
@@ -49,11 +51,12 @@ export function apply (ctx, config) {
     settingsPath: settingsPath(),
   })
 
-  /** 撤回能力：agents / sessionQuery 都按可选服务读取，缺席时路由回 503。 */
+  /** 撤回能力：agents / sessions / sessionQuery / attachments 都按可选服务读取。 */
   const rewind = createRewind({
     getAgents: () => (typeof ctx.get === 'function' ? ctx.get('agents') : undefined),
     getSessions: () => (typeof ctx.get === 'function' ? ctx.get('sessions') : undefined),
     getSessionQuery: () => (typeof ctx.get === 'function' ? ctx.get('sessionQuery') : undefined),
+    getAttachments: () => (typeof ctx.get === 'function' ? ctx.get('attachments') : undefined),
     log,
   })
 
@@ -68,6 +71,21 @@ export function apply (ctx, config) {
       archive.close().catch(() => {})
     }
   }, 'dsh-comfort-capture')
+
+  /**
+   * 工作区自动排序：监听持久事件，按「最近互动」调 workspaceRegistry.insertBefore。
+   * 置顶的工作区固定在最前；开关每次调度时现读，关闭后不再写入但保留已排顺序。
+   */
+  const pins = createWorkspacePins({
+    warn: (error) => log.warn(`workspace pins: ${error && error.message ? error.message : error}`),
+  })
+  const workspaceOrder = createWorkspaceOrder({
+    getRegistry: () => (typeof ctx.get === 'function' ? ctx.get('workspaceRegistry') : undefined),
+    isEnabled: () => settings.autoOrderWorkspaces !== false,
+    getPinned: () => pins.list(),
+    log,
+  })
+  ctx.effect(() => workspaceOrder.wire(ctx), 'dsh-comfort-workspace-order')
 
   // ── 设置页路由（宿主没 webServer 时不能崩）──────────────────────────────
   if (typeof ctx.inject !== 'function') {
@@ -86,6 +104,9 @@ export function apply (ctx, config) {
           summary,
           rewind,
           restoreTurn: (sessionId, turn) => restoreTurn({ archive, sessionId, turn, log }),
+          pins,
+          // 置顶是显式动作：即使自动排序关闭，也要立即把它移到最前
+          reorder: () => workspaceOrder.reorderNow(true),
           log,
         })
         // 路由兜底：未捕获异常转 500，既不让请求挂起，也不冒泡到宿主进程

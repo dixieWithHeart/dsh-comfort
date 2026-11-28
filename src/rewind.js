@@ -19,9 +19,16 @@ import {
   planInPlace,
   withdrawnTurns,
 } from './surface.js'
+import { promptAttachmentsOf } from './prompt-attachments.js'
 
 /** 等待被取消的回合进入空闲的上限。 */
 export const IDLE_TIMEOUT_MS = 20_000
+
+/**
+ * 文件附件回读的默认上限（16 MiB）。
+ * 路由会按用户设置传入 `rewindMaxFileMB`，这里只兜底「调用方没传」的情况。
+ */
+export const DEFAULT_MAX_RESTORE_BYTES = 16 * 1024 * 1024
 
 function isRecord (value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -102,13 +109,24 @@ export function lastQuestionCall (events, fromSeq, toSeq) {
  * @param {() => object | undefined} deps.getAgents - 返回 agents 服务（可能缺席）
  * @param {() => object | undefined} deps.getSessions - 返回 sessions 服务（可能缺席）
  * @param {() => object | undefined} deps.getSessionQuery - 返回 sessionQuery 服务（可能缺席）
+ * @param {() => object | undefined} deps.getAttachments - 返回 attachments 服务（可能缺席）
  * @param {object} deps.log - 插件 logger
  */
-export function createRewind ({ getAgents, getSessions, getSessionQuery, log }) {
+export function createRewind ({ getAgents, getSessions, getSessionQuery, getAttachments, log }) {
   /** 读 agents 服务；服务缺席时返回 undefined，不抛错。 */
   function agents () {
     try {
       const value = typeof getAgents === 'function' ? getAgents() : undefined
+      return isRecord(value) ? value : undefined
+    } catch {
+      return undefined
+    }
+  }
+
+  /** 附件服务：只用于撤回后读回文件字节；图片由客户端的 remote 通道读取。 */
+  function attachments () {
+    try {
+      const value = typeof getAttachments === 'function' ? getAttachments() : undefined
       return isRecord(value) ? value : undefined
     } catch {
       return undefined
@@ -342,11 +360,61 @@ export function createRewind ({ getAgents, getSessions, getSessionQuery, log }) 
         hiddenFromSeq: hiddenFromSeq(after) ?? plan.surfaceStart,
         hiddenTurns: [...withdrawnTurns(after)],
       }
+      // 被撤回消息里的附件引用：客户端按引用读回字节后放回输入框
+      const promptAttachments = promptAttachmentsOf(events, plan.targetSeq)
+      if (promptAttachments.length > 0) result.attachments = promptAttachments
       if (restore !== undefined) result.restore = restore
       if (questionEvent !== null) {
         result.reask = { count: 1, ...(questionDetail ?? {}) }
       }
       return result
+    },
+
+    /**
+     * 读回一条被撤回消息里的文件附件（图片由客户端的 `remote.session.attachment` 读取）。
+     * 只允许读取该消息自身引用的文件：不接受任意 attachmentId，避免把插件路由变成附件读取器。
+     * 读取前先按引用上的 `bytes` 与上限比较：超过上限直接拒绝，不把大文件读进内存。
+     * @param {{ sessionId: string, seq: number, index: number, maxBytes?: number }} input
+     */
+    async readFileAttachment ({ sessionId, seq, index, maxBytes }) {
+      const events = await eventsOf(sessionId)
+      const items = promptAttachmentsOf(events, seq)
+      const item = Number.isInteger(index) && index >= 0 ? items[index] : undefined
+      if (item === undefined || item.kind !== 'file') {
+        const error = new Error('that message has no such file attachment')
+        error.status = 404
+        error.code = 'attachment-not-found'
+        throw error
+      }
+      const limit = Number.isFinite(maxBytes) && maxBytes > 0 ? maxBytes : DEFAULT_MAX_RESTORE_BYTES
+      const declared = Number(item.attachment.bytes)
+      if (Number.isFinite(declared) && declared > limit) {
+        const error = new Error('that file is larger than the restore limit')
+        error.status = 413
+        error.code = 'attachment-too-large'
+        error.maxBytes = limit
+        throw error
+      }
+      const service = attachments()
+      if (service === undefined || typeof service.readFileStream !== 'function') {
+        const error = new Error('this DSH build cannot read stored files')
+        error.status = 503
+        error.code = 'attachments-unavailable'
+        throw error
+      }
+      const chunks = []
+      for await (const chunk of service.readFileStream(item.attachment)) {
+        chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk))
+      }
+      const data = Buffer.concat(chunks)
+      return {
+        ok: true,
+        name: typeof item.attachment.name === 'string' && item.attachment.name !== ''
+          ? item.attachment.name
+          : 'attachment',
+        bytes: data.length,
+        data: data.toString('base64'),
+      }
     },
   }
 }

@@ -1,4 +1,4 @@
-/* global MutationObserver, Event, crypto, getComputedStyle, Node */
+/* global MutationObserver, Event, ClipboardEvent, DataTransfer, File, crypto, getComputedStyle, Node, atob */
 // dsh-comfort 的包内动态 chunk：会话撤回入口。
 //
 // 由主模块 `require.async('./client.rewind.js')` 加载。结构：
@@ -15,7 +15,7 @@ window.__ModuleLoader__.load({
   chunk: 'client.rewind.js',
   factory: (require) => {
     const React = require('react')
-    const { useEffect } = React
+    const { useEffect, useRef } = React
 
     const LOG = '[dsh-comfort:rewind]'
     const API = '/api/dsh-comfort'
@@ -30,6 +30,7 @@ window.__ModuleLoader__.load({
     const QUESTION_TOOL = '[data-tool="ask_user_question"]'
     const COMPOSER = '[data-composer-input]'
     const CLOCK = '[data-clock]'
+    const TOAST_ID = 'dsh-comfort-rewind-toast'
     const NS = 'comfort'
 
     /** 回转箭头：与官方动作图标同风格的线框 SVG。 */
@@ -39,6 +40,13 @@ window.__ModuleLoader__.load({
 
     let translate = (key) => key
     let featureOn = () => true
+    /** 配置读取器（主模块注入）；未注入时一律按默认值走。 */
+    let readSetting = (key, fallback) => fallback
+
+    /** 二次确认是否启用：关掉后点一下直接撤回。 */
+    function confirmEnabled () {
+      return readSetting('rewindConfirm', true) !== false
+    }
 
     let sessionId = null
     let turnToSeq = new Map()
@@ -60,8 +68,31 @@ window.__ModuleLoader__.load({
     let warnedBridgeProps = false
     let diagnosedInvisible = false
     let diagnosedQuestionCards = false
+    /**
+     * 候选补拉：新回合的消息出现时，`turnToSeq` 里还没有它的 seq，按钮就注入不了。
+     * 只在 turn 比已知最新更大时触发，1.5 秒节流，同一 turn 最多重试 2 次。
+     */
+    let candidateRefreshTimer = null
+    let lastCandidateRefreshAt = 0
+    const candidateRefreshTries = new Map()
+    /**
+     * 用户行暂时拿不到回合号时的兜底重扫：`data-chat-turn` 可能晚于节点插入才写，
+     * 而 MutationObserver 只看 childList 的话永远等不到。
+     */
+    let unmappedRetryTimer = null
+    let unmappedRetryWindowAt = 0
+    let unmappedRetryCount = 0
+    let diagnosedUnmapped = false
     /** 插件根上下文，供撤回后重新发起一轮消息。 */
     let rootCtx = null
+    /**
+     * 宿主的输入动作面（`InputActions`）：`ui-conversation` 用
+     * `uiSession.provide({ props: ['inputActions'] })` 把它发给每个 session 作用域的
+     * slot 条目，其中的 `setDraft(text)` 是回填输入框的正规通道。
+     */
+    let inputActions = null
+    /** 最近一次回填走的通道，只在切换时打印一条，避免每次撤回刷日志。 */
+    let refillChannel = null
 
     function ensureStyle () {
       if (document.getElementById(STYLE_ID) !== null) return
@@ -87,6 +118,16 @@ window.__ModuleLoader__.load({
         `.${PERSISTENT_CLASS} * { opacity: 1 !important; visibility: visible !important; }`,
         '[data-comfort-rewind-host] { display: flex; width: 100%; justify-content: flex-end;',
         '  align-items: center; gap: 6px; padding: 2px 6px 0; min-height: 20px; }',
+        // 撤回结果提示：固定在输入框上方，自动消失，不接收指针事件
+        `#${TOAST_ID} { position: fixed; left: 50%; bottom: 96px; transform: translateX(-50%);`,
+        '  z-index: 60; max-width: min(560px, calc(100vw - 48px)); padding: 8px 14px; border-radius: 8px;',
+        '  font-size: 12px; line-height: 1.5; white-space: pre-wrap; pointer-events: none;',
+        '  color: var(--dsw-alias-label-primary, #f2f2f2);',
+        '  background: var(--dsw-alias-bg-elevated, rgba(32,32,36,0.96));',
+        '  border: 1px solid var(--dsw-alias-border-secondary, rgba(255,255,255,0.12));',
+        '  box-shadow: 0 6px 24px rgba(0,0,0,0.24); opacity: 1; transition: opacity .18s ease; }',
+        `#${TOAST_ID}[data-bad="true"] { color: var(--dsw-alias-danger, #e5534b); }`,
+        `#${TOAST_ID}[data-hide="true"] { opacity: 0; }`,
       ].join('\n')
       document.head.appendChild(style)
     }
@@ -183,10 +224,71 @@ window.__ModuleLoader__.load({
         seqToTurn = nextSeqTurn
         callToSeq = nextCall
         replySeqs = nextReplies
+        // 新候选已就位：之前为这些 turn 记的重试次数作废
+        candidateRefreshTries.clear()
         scheduleInject()
       } catch (error) {
         console.warn(LOG, '读取撤回候选失败：', error)
       }
+    }
+
+    /**
+     * 为「比已知最新还新」的回合补拉候选。
+     *
+     * 新消息发出去后 DOM 立刻有行，但候选是挂载时拉的，`turnToSeq` 里没有它的 seq，
+     * 于是按钮不出现，刷新页面才补上。已撤回的旧回合 turn 更小，不会命中这里。
+     */
+    function ensureCandidatesForTurn (turn) {
+      if (sessionId === null || !Number.isInteger(turn)) return
+      let maxKnown = 0
+      for (const known of turnToSeq.keys()) {
+        if (Number.isInteger(known) && known > maxKnown) maxKnown = known
+      }
+      if (turn <= maxKnown) return
+      const tries = candidateRefreshTries.get(turn) ?? 0
+      if (tries >= 2) return
+      candidateRefreshTries.set(turn, tries + 1)
+      if (candidateRefreshTimer !== null) return
+      const wait = Math.max(0, 1500 - (Date.now() - lastCandidateRefreshAt))
+      candidateRefreshTimer = window.setTimeout(() => {
+        candidateRefreshTimer = null
+        lastCandidateRefreshAt = Date.now()
+        void refreshCandidates()
+      }, wait)
+    }
+
+    /** 用户行还没有可用回合号：延时重扫，60 秒窗口内最多 5 次。 */
+    function scheduleUnmappedRetry () {
+      const now = Date.now()
+      if (now - unmappedRetryWindowAt > 60000) {
+        unmappedRetryWindowAt = now
+        unmappedRetryCount = 0
+      }
+      if (unmappedRetryCount >= 5 || unmappedRetryTimer !== null) return
+      unmappedRetryCount += 1
+      unmappedRetryTimer = window.setTimeout(() => {
+        unmappedRetryTimer = null
+        scheduleInject()
+      }, 800)
+    }
+
+    /** 只打印一次现场结构：属性名相似不代表层级命中（踩坑第 41 条）。 */
+    function diagnoseUnmappedRow (row) {
+      if (diagnosedUnmapped) return
+      diagnosedUnmapped = true
+      const chain = []
+      let node = row
+      for (let depth = 0; depth < 6 && node !== null; depth += 1) {
+        const tag = typeof node.tagName === 'string' ? node.tagName.toLowerCase() : '?'
+        const turn = typeof node.getAttribute === 'function' ? node.getAttribute('data-chat-turn') : null
+        chain.push(turn === null ? tag : `${tag}[turn=${turn}]`)
+        node = node.parentElement
+      }
+      console.info(LOG, '用户行暂时没有回合号', {
+        chain: chain.join(' < '),
+        flowKind: row.getAttribute('data-chat-flow-kind'),
+        anchorKey: row.getAttribute('data-chat-anchor-key'),
+      })
     }
 
     async function refreshCuts () {
@@ -219,9 +321,44 @@ window.__ModuleLoader__.load({
       applyHiddenTurns()
     }
 
-    /** 把原文写回输入框；用原生 value setter + input 事件，兼容 React 受控组件。 */
+    /** 记下本次回填走的通道；同一通道只打一条，便于用户回报「用了哪条路」。 */
+    function noteRefillChannel (channel) {
+      if (refillChannel === channel) return
+      refillChannel = channel
+      console.info(LOG, `原文回填通道：${channel}`)
+    }
+
+    /** 只把焦点交给输入框，不写内容：setDraft 之后光标需要落回编辑器。 */
+    function focusComposer () {
+      const el = document.querySelector(COMPOSER)
+      if (el !== null && typeof el.focus === 'function') {
+        try { el.focus() } catch { /* 聚焦失败不影响回填结果 */ }
+      }
+    }
+
+    /**
+     * 把原文写回输入框。
+     *
+     * 优先走宿主的 `InputActions.setDraft(text)`：它直接改 shell 持有的 Lexical 编辑器
+     * 状态，React 重渲染不会把内容擦掉。0.8.0 及以前只写 DOM，与 Lexical 状态不同步，
+     * 用户实测「点完撤回输入框里是空的」。
+     *
+     * DOM 写入保留为回退：宿主没提供 inputActions，或 setDraft 抛错时才走。
+     */
     function refillComposer (text) {
       if (typeof text !== 'string' || text === '') return false
+
+      if (inputActions !== null && typeof inputActions.setDraft === 'function') {
+        try {
+          inputActions.setDraft(text)
+          noteRefillChannel('setDraft')
+          focusComposer()
+          return true
+        } catch (error) {
+          console.warn(LOG, '宿主 setDraft 回填失败，退回 DOM 写入：', error)
+        }
+      }
+
       const el = document.querySelector(COMPOSER)
       if (el === null) {
         console.warn(LOG, '找不到输入框，原文未回填')
@@ -234,6 +371,7 @@ window.__ModuleLoader__.load({
         else el.value = text
         el.dispatchEvent(new Event('input', { bubbles: true }))
         el.focus()
+        noteRefillChannel('dom-textarea')
         return true
       }
       if (!el.isContentEditable) {
@@ -252,7 +390,10 @@ window.__ModuleLoader__.load({
           selection.addRange(range)
         }
         if (typeof document.execCommand === 'function' && document.execCommand('insertText', false, text)) {
-          if ((el.textContent || '').includes(text)) return true
+          if ((el.textContent || '').includes(text)) {
+            noteRefillChannel('dom-insertText')
+            return true
+          }
         }
       } catch {
         /* 退到直接赋值 */
@@ -260,7 +401,205 @@ window.__ModuleLoader__.load({
       el.textContent = text
       el.dispatchEvent(new Event('input', { bubbles: true }))
       el.focus()
+      noteRefillChannel('dom-assign')
       return true
+    }
+
+    /** 把 base64 解成字节；失败返回 null。 */
+    function decodeBase64 (data) {
+      if (typeof data !== 'string' || data === '') return null
+      try {
+        const binary = atob(data)
+        const bytes = new Uint8Array(binary.length)
+        for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index)
+        return bytes
+      } catch {
+        return null
+      }
+    }
+
+    /** 图片扩展名：File 的 name 需要一个像样的后缀。 */
+    const IMAGE_EXT = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif' }
+
+    /**
+     * 读回一张图片。走宿主 `remote.session.attachment`：权限按该会话的网关作用域校验，
+     * 不需要插件自己开路由。
+     */
+    async function fetchImageBytes (attachment, readSessionId) {
+      const session = rootCtx && rootCtx.remote ? rootCtx.remote.session : undefined
+      if (!session || typeof session.attachment !== 'function') return null
+      try {
+        const result = await session.attachment({ sessionId: readSessionId, attachment })
+        if (!result || result.ok !== true) {
+          console.warn(LOG, '图片回读失败：', result && result.error ? result.error : result)
+          return null
+        }
+        return decodeBase64(result.value && result.value.data)
+      } catch (error) {
+        console.warn(LOG, '图片回读异常：', error)
+        return null
+      }
+    }
+
+    /** 读回一个文件：插件自己的只读路由，宿主用 attachments.readFileStream 取字节。 */
+    async function fetchFileBytes (seq, index, readSessionId) {
+      try {
+        const query = `sessionId=${encodeURIComponent(readSessionId)}&seq=${seq}&index=${index}`
+        const res = await fetch(`${API}/rewind/file?${query}`, { headers: { accept: 'application/json' } })
+        // 超过「单个文件上限」：不读、不回填，计入跳过数
+        if (res.status === 413) return { tooLarge: true }
+        if (!res.ok) return null
+        const json = await res.json()
+        if (json === null || json.ok !== true) return null
+        const bytes = decodeBase64(json.data)
+        if (bytes === null) return null
+        return { bytes, name: typeof json.name === 'string' && json.name !== '' ? json.name : 'attachment' }
+      } catch (error) {
+        console.warn(LOG, '文件回读异常：', error)
+        return null
+      }
+    }
+
+    /**
+     * 把文件放回输入框：模拟一次只含文件的粘贴。
+     * 宿主输入框的 PASTE_COMMAND 读 `clipboardData.files` 后自己创建草稿附件，
+     * 这是唯一不需要私有 API 的入口；事件不是用户产生的也能被接住（处理器不校验 isTrusted）。
+     */
+    function pasteFiles (files) {
+      if (files.length === 0) return false
+      if (typeof DataTransfer !== 'function' || typeof document === 'undefined') return false
+      let transfer
+      try {
+        transfer = new DataTransfer()
+        for (const file of files) transfer.items.add(file)
+      } catch (error) {
+        console.warn(LOG, '构造附件传输失败：', error)
+        return false
+      }
+      const target = document.querySelector(COMPOSER) ?? document.body
+      if (target === null) return false
+      let event
+      try {
+        event = new ClipboardEvent('paste', { clipboardData: transfer, bubbles: true, cancelable: true })
+      } catch {
+        event = new Event('paste', { bubbles: true, cancelable: true })
+      }
+      try {
+        // 部分浏览器构造 ClipboardEvent 时忽略 init.clipboardData
+        if (event.clipboardData !== transfer) {
+          Object.defineProperty(event, 'clipboardData', { value: transfer })
+        }
+      } catch { /* 无法覆盖时交给宿主自己的读取路径 */ }
+      try {
+        target.dispatchEvent(event)
+        return true
+      } catch (error) {
+        console.warn(LOG, '粘贴附件失败：', error)
+        return false
+      }
+    }
+
+    /**
+     * 撤回成功后把消息里的图片与文件放回输入框。
+     * 图片走 `remote.session.attachment`（按会话权限读），文件走插件路由；
+     * 任一附件读不到只跳过它，不影响其余回填。
+     */
+    async function refillAttachments (items, seq, readSessionId) {
+      if (!Array.isArray(items) || items.length === 0) return
+      if (typeof readSessionId !== 'string' || readSessionId === '') return
+      const files = []
+      let skippedTooLarge = 0
+      for (let index = 0; index < items.length; index += 1) {
+        const item = items[index]
+        const ref = item && item.attachment
+        if (!ref || typeof ref.attachmentId !== 'string') continue
+        if (item.kind === 'image') {
+          const bytes = await fetchImageBytes(ref, readSessionId)
+          if (bytes === null) continue
+          const mediaType = typeof ref.mediaType === 'string' && ref.mediaType.startsWith('image/')
+            ? ref.mediaType
+            : 'image/png'
+          const ext = IMAGE_EXT[mediaType] ?? 'png'
+          const name = typeof ref.name === 'string' && ref.name !== '' ? ref.name : `image-${index + 1}.${ext}`
+          files.push(new File([bytes], name, { type: mediaType }))
+        } else if (item.kind === 'file') {
+          const result = await fetchFileBytes(seq, index, readSessionId)
+          if (result === null) continue
+          if (result.tooLarge === true) {
+            skippedTooLarge += 1
+            continue
+          }
+          files.push(new File([result.bytes], result.name, { type: 'application/octet-stream' }))
+        }
+      }
+      const skippedNotice = () => {
+        if (skippedTooLarge > 0) {
+          showToast(translate('rewind.attachmentSkipped', { count: skippedTooLarge }), false)
+        }
+      }
+      if (files.length === 0) {
+        skippedNotice()
+        return
+      }
+      if (pasteFiles(files)) {
+        console.info(LOG, `附件回填：${files.length} 个`)
+        skippedNotice()
+      } else {
+        console.warn(LOG, '附件回填失败：宿主没有接受粘贴')
+      }
+    }
+
+    /** 撤回结果提示的定时器（隐藏 / 移除两段）。 */
+    let toastHideTimer = null
+    let toastRemoveTimer = null
+
+    /** 一次性提示：几秒后淡出并移除，不接收指针事件，不改变布局。 */
+    function showToast (text, bad) {
+      if (typeof document === 'undefined' || document.body === null) return
+      let node = document.getElementById(TOAST_ID)
+      if (node === null) {
+        node = document.createElement('div')
+        node.id = TOAST_ID
+        node.setAttribute('role', 'status')
+        document.body.appendChild(node)
+      }
+      const current = node
+      current.textContent = text
+      if (bad) current.setAttribute('data-bad', 'true')
+      else current.removeAttribute('data-bad')
+      current.removeAttribute('data-hide')
+      if (toastHideTimer) clearTimeout(toastHideTimer)
+      if (toastRemoveTimer) clearTimeout(toastRemoveTimer)
+      toastHideTimer = setTimeout(() => {
+        current.setAttribute('data-hide', 'true')
+        toastRemoveTimer = setTimeout(() => current.remove(), 200)
+      }, 3200)
+    }
+
+    /**
+     * 把接口的 `restore` 结果翻成一句提示。
+     * 没有结果（未打开「恢复文件」或该回合没改文件）返回 null，不打扰用户。
+     */
+    function restoreNoticeOf (restore) {
+      if (!restore || typeof restore !== 'object') return null
+      if (restore.failed === true) {
+        const reason = typeof restore.message === 'string' && restore.message !== ''
+          ? restore.message
+          : translate('rewind.restoreFailedUnknown')
+        return { text: translate('rewind.restoreFailed', { error: reason }), bad: true }
+      }
+      if (restore.available === false) return null
+      const restored = Number(restore.restored) || 0
+      const skipped = Number(restore.skipped) || 0
+      const failed = Number(restore.failed) || 0
+      if (restored === 0 && skipped === 0 && failed === 0) return null
+      if (failed > 0) {
+        return { text: translate('rewind.restorePartialFailed', { restored, failed }), bad: true }
+      }
+      if (restored === 0) return { text: translate('rewind.restoreNothing', { skipped }), bad: false }
+      return skipped > 0
+        ? { text: translate('rewind.restoredSkipped', { restored, skipped }), bad: false }
+        : { text: translate('rewind.restored', { count: restored }), bad: false }
     }
 
     /** 第一次点击只武装按钮：改成「确认」，3 秒内再点才执行。 */
@@ -329,6 +668,17 @@ window.__ModuleLoader__.load({
       }
     }
 
+    /** 把路由返回的 reason 翻成一句用户能懂的原因。 */
+    function rewindFailureReason (error) {
+      const code = typeof error?.code === 'string' ? error.code : ''
+      const text = error && error.message ? error.message : String(error)
+      const haystack = `${code} ${text}`
+      if (haystack.includes('not-live')) return translate('rewind.failNotLive')
+      if (haystack.includes('turn-not-stopped')) return translate('rewind.failBusy')
+      if (haystack.includes('marker-rejected')) return translate('rewind.failRejected')
+      return text
+    }
+
     async function onButtonClick (event, target) {
       event.preventDefault()
       event.stopPropagation()
@@ -339,8 +689,8 @@ window.__ModuleLoader__.load({
       if (!Number.isInteger(seq) || sessionId === null) return
       const requestSession = sessionId
 
-      // 二次确认：第一次点击只把按钮武装起来
-      if (!btn.hasAttribute('data-confirm')) {
+      // 二次确认：第一次点击只把按钮武装起来；设置里关掉时直接执行
+      if (confirmEnabled() && !btn.hasAttribute('data-confirm')) {
         armConfirm(btn, turn)
         return
       }
@@ -356,7 +706,10 @@ window.__ModuleLoader__.load({
         let json = null
         try { json = await res.json() } catch { /* 非 JSON 响应按失败处理 */ }
         if (!res.ok || json === null || json.ok === false) {
-          throw new Error((json && (json.error || json.reason)) || `HTTP ${res.status}`)
+          const reason = (json && (json.reason || json.error)) || `HTTP ${res.status}`
+          const failure = new Error(String(reason))
+          if (json && typeof json.reason === 'string') failure.code = json.reason
+          throw failure
         }
         // 请求期间切换了会话：结果只对原会话有效，丢弃回填与隐藏
         if (sessionId !== requestSession) {
@@ -365,11 +718,18 @@ window.__ModuleLoader__.load({
         }
         refillComposer(json.prompt)
         hideTurns(json.hiddenTurns)
+        const restoreNotice = restoreNoticeOf(json.restore)
+        if (restoreNotice !== null) showToast(restoreNotice.text, restoreNotice.bad)
+        // 附件需要逐张读字节，异步进行，不阻塞界面收尾
+        void refillAttachments(json.attachments, json.targetSeq, requestSession)
         await refreshCandidates()
+        // 并发撤回时，单个响应里的 hiddenTurns 可能被乱序覆盖；再拉一次全量校正
+        void refreshCuts()
         // 2026-11-28 停用：撤回后重新提问随交互调整移除
         // if (json.reask && json.reask.count > 0) await requestReask(json.reask)
       } catch (error) {
         console.warn(LOG, '撤回失败：', error)
+        showToast(translate('rewind.failed', { reason: rewindFailureReason(error) }), true)
         btn.setAttribute('data-error', '')
         setTimeout(() => btn.removeAttribute('data-error'), 1600)
       } finally {
@@ -535,6 +895,67 @@ window.__ModuleLoader__.load({
       }
     }
 
+    /** 在一条用户行上放撤回按钮；已存在时返回 false。 */
+    function injectIntoRow (row, turnSeq, turn) {
+      if (row.querySelector(`[${BTN_ATTR}]`) !== null) return false
+      const btn = createButton(turnSeq, turn)
+      // 官方动作行：`[data-clock]` 是稳定标记，按钮追加进去才与复制图标同一行
+      const actions = row.querySelector(CLOCK)
+      let anchor = actions
+      if (anchor === null) {
+        const host = row.querySelector('[data-slot="conversation.chat.node"]') ?? row
+        anchor = document.createElement('div')
+        anchor.setAttribute('data-comfort-rewind-host', '')
+        host.appendChild(anchor)
+      } else if (!anchor.classList.contains(PERSISTENT_CLASS)) {
+        anchor.classList.add(PERSISTENT_CLASS)
+      }
+      // 克隆宿主动作按钮的类名：hover、尺寸、圆角与官方按钮一致
+      const reference = typeof anchor.querySelector === 'function' ? anchor.querySelector('button') : null
+      if (reference !== null && typeof reference.className === 'string' && reference.className.trim() !== '') {
+        btn.className = reference.className
+      } else {
+        btn.setAttribute('data-comfort-rewind-plain', '')
+      }
+      anchor.appendChild(btn)
+      ensureButtonVisible(btn)
+      return true
+    }
+
+    /**
+     * 最新一条消息始终拿不到回合号时（例如还停在宿主的待提交区），
+     * 用候选里唯一的新回合与之配对。只有「未映射行 1 条 + 更新回合 1 个」才配对，
+     * 避免把按钮挂到错误的行上、撤回错消息。
+     */
+    function pairUnmappedRow (rows) {
+      if (rows.length !== 1 || sessionId === null) return
+      const all = document.querySelectorAll(USER_ROW)
+      // 只给「文档中最后一条用户行」配对：历史行缺属性时，配错就会撤回别的消息
+      if (all[all.length - 1] !== rows[0]) return
+      if (rows[0].closest(TURN_ROW) !== null) return
+      let maxMapped = 0
+      for (const row of all) {
+        const value = Number(row.closest(TURN_ROW)?.getAttribute('data-chat-turn'))
+        if (Number.isInteger(value) && value > maxMapped) maxMapped = value
+      }
+      const fresh = []
+      for (const [turn, seq] of turnToSeq) {
+        if (Number.isInteger(turn) && Number.isInteger(seq) && turn > maxMapped) fresh.push({ turn, seq })
+      }
+      if (fresh.length !== 1) return
+      const { turn, seq } = fresh[0]
+      if (replySeqs.has(seq)) return
+      if (injectIntoRow(rows[0], seq, turn)) {
+        // 明确告知目标：这枚按钮撤的是最新一条，不是「这一行对应的旧消息」
+        const btn = rows[0].querySelector(`[${BTN_ATTR}]`)
+        if (btn !== null) {
+          btn.title = translate('rewind.actionLatest')
+          btn.setAttribute('aria-label', btn.title)
+        }
+        console.info(LOG, '最新消息还没有回合号，已按候选唯一匹配补上撤回按钮')
+      }
+    }
+
     function injectButtons (roots) {
       if (disposed) return
       if (!featureOn('rewind') || sessionId === null) {
@@ -553,41 +974,34 @@ window.__ModuleLoader__.load({
         return
       }
       const targets = roots === undefined ? [undefined] : roots
+      const unmapped = []
       for (const root of targets) {
         for (const row of collectRows(root)) {
           if (row.querySelector(`[${BTN_ATTR}]`) !== null) continue
+          // 已撤回的行还挂在 DOM 里（只是被隐藏），不要为它反复拉候选
+          if (row.closest(`[${HIDDEN_ATTR}="true"]`) !== null) continue
           const turn = Number(row.closest(TURN_ROW)?.getAttribute('data-chat-turn'))
-          if (!Number.isInteger(turn) || !turnToSeq.has(turn)) continue
+          if (!Number.isInteger(turn) || turn <= 0) {
+            // 回合号还没写上来（新行先插入、属性后补）：诊断一次并延时重扫
+            diagnoseUnmappedRow(row)
+            scheduleUnmappedRetry()
+            unmapped.push(row)
+            continue
+          }
+          if (!turnToSeq.has(turn)) {
+            ensureCandidatesForTurn(turn)
+            continue
+          }
           const turnSeq = turnToSeq.get(turn)
           // 回答消息的入口挂在提问卡片上，不往它那条空的用户行里塞
           if (!Number.isInteger(turnSeq) || replySeqs.has(turnSeq)) continue
-          const btn = createButton(turnSeq, turn)
-
-          // 官方动作行：`[data-clock]` 是稳定标记，按钮追加进去才与复制图标同一行
-          const actions = row.querySelector(CLOCK)
-          let anchor = actions
-          if (anchor === null) {
-            const host = row.querySelector('[data-slot="conversation.chat.node"]') ?? row
-            anchor = document.createElement('div')
-            anchor.setAttribute('data-comfort-rewind-host', '')
-            host.appendChild(anchor)
-          } else if (!anchor.classList.contains(PERSISTENT_CLASS)) {
-            anchor.classList.add(PERSISTENT_CLASS)
-          }
-          // 克隆宿主动作按钮的类名：hover、尺寸、圆角与官方按钮一致
-          const reference = typeof anchor.querySelector === 'function' ? anchor.querySelector('button') : null
-          if (reference !== null && typeof reference.className === 'string' && reference.className.trim() !== '') {
-            btn.className = reference.className
-          } else {
-            btn.setAttribute('data-comfort-rewind-plain', '')
-          }
-          anchor.appendChild(btn)
-          ensureButtonVisible(btn)
+          injectIntoRow(row, turnSeq, turn)
         }
         injectReplyButtons(root)
         // 2026-11-28 搁置：问答卡片入口无法稳定显示，暂不注入（代码保留，见技术库探索记录）
         // injectQuestionButtons(root)
       }
+      pairUnmappedRow(unmapped)
       // 新挂载的历史行也要按已撤回集合隐藏
       applyHiddenTurns()
     }
@@ -595,8 +1009,10 @@ window.__ModuleLoader__.load({
     function mount (ctx, deps) {
       translate = deps.t
       if (typeof deps.featureOn === 'function') featureOn = deps.featureOn
+      if (typeof deps.setting === 'function') readSetting = deps.setting
       rootCtx = ctx
       ensureStyle()
+      console.info(LOG, 'rewind chunk ready: turn-attr watcher')
 
       /**
        * 渲染 null 的桥：只为拿到当前会话 id。
@@ -605,6 +1021,13 @@ window.__ModuleLoader__.load({
        */
       const BridgeCore = (props) => {
         const current = props.resolvedId ?? null
+        // session 作用域的 slot 条目都带 inputActions（宿主 uiSession.provide 注入）。
+        // 记下来，撤回成功后用它回填输入框；拿不到时回填退回 DOM 写入。
+        useEffect(() => {
+          if (props.inputActions && typeof props.inputActions.setDraft === 'function') {
+            inputActions = props.inputActions
+          }
+        }, [props.inputActions])
         useEffect(() => {
           if (current === null && !warnedBridgeProps) {
             warnedBridgeProps = true
@@ -619,12 +1042,26 @@ window.__ModuleLoader__.load({
           callToSeq = new Map()
           replySeqs = new Set()
           hiddenTurnSet = new Set()
+          candidateRefreshTries.clear()
+          lastCandidateRefreshAt = 0
+          if (candidateRefreshTimer !== null) {
+            clearTimeout(candidateRefreshTimer)
+            candidateRefreshTimer = null
+          }
           removeButtons()
           if (sessionId !== null) {
             void refreshCandidates()
             void refreshCuts()
           }
         }, [current])
+        /** 每个回合关闭时 turnTail 都会重渲染一次：用它补拉候选。 */
+        const lastTailSeq = useRef(null)
+        useEffect(() => {
+          if (current === null || !Number.isInteger(props.seq)) return
+          if (lastTailSeq.current === props.seq) return
+          lastTailSeq.current = props.seq
+          void refreshCandidates()
+        }, [current, props.seq])
         useEffect(() => {
           // 卸载时清空：切到「还没有已完成回合」的会话时，turnTail 不会挂载，
           // 若保留旧 id，按钮会被注入到新会话的消息行并撤回旧会话。
@@ -661,9 +1098,14 @@ window.__ModuleLoader__.load({
 
       if (typeof MutationObserver === 'function' && document.body !== null) {
         observer = new MutationObserver((records) => {
-          // 只处理新增节点；流式输出时避免每次 DOM 变化全量扫描所有用户行
+          // 只处理新增节点与回合号属性变化；流式输出时避免每次 DOM 变化全量扫描
           const roots = new Set()
           for (const record of records) {
+            if (record.type === 'attributes') {
+              // 新行先插入、data-chat-turn 后写：这一下才是真正的注入时机
+              if (record.target && record.target.nodeType === 1) roots.add(record.target)
+              continue
+            }
             for (const node of record.addedNodes) {
               if (node.nodeType !== 1) continue
               // 自己注入的按钮/兜底容器会再次触发 observer，跳过以免空转
@@ -674,7 +1116,12 @@ window.__ModuleLoader__.load({
           }
           if (roots.size > 0) scheduleInject([...roots])
         })
-        observer.observe(document.body, { childList: true, subtree: true })
+        observer.observe(document.body, {
+          childList: true,
+          subtree: true,
+          attributes: true,
+          attributeFilter: ['data-chat-turn'],
+        })
       }
       scheduleInject()
 
@@ -686,6 +1133,17 @@ window.__ModuleLoader__.load({
         }
         removeButtons()
         try { disposeBridge() } catch { /* 已卸载 */ }
+        if (toastHideTimer) { clearTimeout(toastHideTimer); toastHideTimer = null }
+        if (toastRemoveTimer) { clearTimeout(toastRemoveTimer); toastRemoveTimer = null }
+        if (candidateRefreshTimer !== null) {
+          clearTimeout(candidateRefreshTimer)
+          candidateRefreshTimer = null
+        }
+        if (unmappedRetryTimer !== null) {
+          clearTimeout(unmappedRetryTimer)
+          unmappedRetryTimer = null
+        }
+        document.getElementById(TOAST_ID)?.remove()
         document.getElementById(STYLE_ID)?.remove()
       }
     }
