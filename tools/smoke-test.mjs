@@ -145,6 +145,8 @@ check('resolveOptions 类型错误 fail-loud', () => {
 // ── 4. apply + 路由 ────────────────────────────────────────────────────────
 const registered = []
 const logs = []
+/** 测试用连接服务：undefined = 宿主没有该服务；对象 = requestRejection 桩。 */
+let connectionStub
 const ctx = {
   logger: () => ({
     info: (m) => logs.push(['info', m]),
@@ -155,6 +157,7 @@ const ctx = {
     assert.deepEqual(deps, ['webServer'])
     cb({
       effect: (fn) => { const d = fn(); return typeof d === 'function' ? d : () => {} },
+      get: (name) => (name === 'connection' ? connectionStub : undefined),
       webServer: { register: (route) => { registered.push(route); return () => {} } },
     })
   },
@@ -277,6 +280,34 @@ check('GET set 返回 405', () => assert.equal(wrongMethod.status, 405))
 
 const tooBig = await call('/api/dsh-comfort/set', 'POST', 'x'.repeat(17000))
 check('超大请求体返回 413', () => assert.equal(tooBig.status, 413))
+
+// ── 连接准入（D36）：入口 guard 统一调用宿主 connection.requestRejection ──
+connectionStub = undefined
+const noServiceRes = await call('/api/dsh-comfort/state', 'GET')
+check('宿主无 connection 服务时放行（兼容旧宿主）', () => assert.equal(noServiceRes.status, 200))
+
+connectionStub = { requestRejection: () => 401 }
+const unauthRes = await call('/api/dsh-comfort/state', 'GET')
+check('未认证请求返回 401', () => assert.equal(unauthRes.status, 401))
+check('401 带机器码与 no-store', () => {
+  assert.equal(unauthRes.json.reason, 'unauthenticated')
+  assert.equal(unauthRes.headers['cache-control'], 'no-store')
+})
+
+const beforeStored = JSON.parse(readFileSync(settingsPath(), 'utf8')).openNative
+connectionStub = { requestRejection: () => 403 }
+const forbiddenRes = await call('/api/dsh-comfort/set', 'POST', JSON.stringify({ openNative: !beforeStored }))
+check('不可信来源返回 403 且不写设置', () => {
+  assert.equal(forbiddenRes.status, 403)
+  assert.equal(forbiddenRes.json.reason, 'forbidden')
+  assert.equal(JSON.parse(readFileSync(settingsPath(), 'utf8')).openNative, beforeStored)
+})
+
+connectionStub = { requestRejection: () => undefined }
+const admittedRes = await call('/api/dsh-comfort/state', 'GET')
+check('准入通过后正常响应', () => assert.equal(admittedRes.status, 200))
+
+connectionStub = undefined
 
 // ── 撤回路由（mock ctx 没有 agents 服务，预期 409 not-live）─────────────────
 const rewindNoSession = await call('/api/dsh-comfort/rewind', 'POST', JSON.stringify({ seq: 6 }))

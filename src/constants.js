@@ -5,7 +5,7 @@
  * 新增功能时先加一个布尔键，再加一条功能元数据。
  */
 
-export const VERSION = '0.15.2'
+export const VERSION = '0.15.4'
 
 /** 用户设置的落盘文件名（在 $DSH_HOME 下）。 */
 export const SETTINGS_FILENAME = 'dsh-comfort.json'

@@ -109,9 +109,32 @@ export function apply (ctx, config) {
           reorder: () => workspaceOrder.reorderNow(true),
           log,
         })
-        // 路由兜底：未捕获异常转 500，既不让请求挂起，也不冒泡到宿主进程
+        /**
+         * 连接准入：七条路由统一先过宿主 `connection.requestRejection`。
+         * 返回值 401（未认证）/ 403（不可信来源）时拒绝；undefined 放行。
+         * 服务缺失（旧宿主、非 Web 形态）时放行——否则设置页与撤回入口会整体消失。
+         * 每次请求现读服务，不缓存实例：服务可能晚于本插件挂载。
+         */
+        const rejectUnadmitted = (req, res) => {
+          const connection = (typeof wctx.get === 'function' ? wctx.get('connection') : undefined) ?? wctx.connection
+          if (!connection || typeof connection.requestRejection !== 'function') return false
+          const rejection = connection.requestRejection(req)
+          if (rejection !== 401 && rejection !== 403) return false
+          res.writeHead(rejection, {
+            'content-type': 'application/json',
+            'cache-control': 'no-store',
+          })
+          res.end(JSON.stringify({
+            ok: false,
+            reason: rejection === 401 ? 'unauthenticated' : 'forbidden',
+            error: rejection === 401 ? '需要已认证的 DSH 连接' : '请求未通过连接准入',
+          }))
+          return true
+        }
+        // 路由兜底：先过连接准入，再把未捕获异常转 500，既不让请求挂起，也不冒泡到宿主进程
         const guard = (handler) => async (req, res) => {
           try {
+            if (rejectUnadmitted(req, res)) return
             await handler(req, res)
           } catch (error) {
             log.warn(`route failed: ${error instanceof Error ? error.message : String(error)}`)
