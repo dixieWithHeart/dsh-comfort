@@ -1,5 +1,5 @@
 /**
- * 按「最近互动」自动排列左侧工作区。
+ * 按“最近互动”自动排列左侧工作区。
  *
  * 数据来源：
  *   · `workspaceRegistry.list()` 的顺序就是显示顺序，`insertBefore` 是唯一的持久化写入路径；
@@ -16,7 +16,7 @@
 export const ORDER_DEBOUNCE_MS = 2000
 
 /**
- * 一个工作区的排序权重：取「最后变更时间」与「其会话最后互动时间」的最大值。
+ * 一个工作区的排序权重：取“最后变更时间”与“其会话最后互动时间”的最大值。
  * @param {object} workspace - `workspaceRegistry.list()` 返回的实体。
  * @param {Map<string, number>} activity - sessionId → 最后互动时间（ms）。
  * @returns {number}

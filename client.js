@@ -16,7 +16,7 @@
 //   · 样式只用 --dsw-alias-* 主题 token，且都带 fallback
 //
 // 设置页上的每个样式键都必须真实存在：少一个（如 S.btn）会在渲染时抛
-// `S.btn is not a function`，表现为「左侧导航出现、右边一片空白」。
+// `S.btn is not a function`，表现为“左侧导航出现、右边一片空白”。
 // node --check 查不出这类问题，用 `node tools/test-client-render.mjs <client.js>` 自证。
 
 window.__ModuleLoader__.load({
@@ -114,7 +114,7 @@ window.__ModuleLoader__.load({
         'feature.rewind.title': '会话撤回',
         'feature.rewind.desc': '点消息旁的 ↶ 撤回该消息及之后内容，原文回到输入框。',
         'feature.rewind.confirm': '二次确认',
-        'feature.rewind.confirmDesc': '首次点击只显示「确认撤回」，3 秒内再点一次才执行。',
+        'feature.rewind.confirmDesc': '首次点击只显示“确认撤回”，3 秒内再点一次才执行。',
         'feature.rewindRestore.title': '撤回时恢复文件',
         'feature.rewindRestore.desc': '只恢复文本文件；会覆盖你后来的修改，所以默认关。',
         'feature.rewindRestore.maxSize': '单文件上限',
@@ -122,10 +122,10 @@ window.__ModuleLoader__.load({
         'feature.rewindRestore.maxSizeValue': '{value} MB',
         'feature.workspaceOrder.title': '工作区自动排序',
         'feature.workspaceOrder.desc': '按最近对话时间排列左侧工作区；手动拖拽的顺序会被覆盖。',
-        'workspace.pin': '置顶项目',
-        'workspace.unpin': '取消置顶',
-        'workspace.pinFailed': '置顶操作失败',
-        'workspace.pinned': '已置顶',
+        'workspace.pin': '不自动排序',
+        'workspace.unpin': '恢复自动排序',
+        'workspace.pinFailed': '操作失败',
+        'workspace.pinned': '不自动排序',
         'rewind.attachmentSkipped': '已跳过 {count} 个过大的文件',
         'rewind.actionLatest': '撤回最新一条消息',
         'rewind.failed': '撤回失败：{reason}',
@@ -160,6 +160,8 @@ window.__ModuleLoader__.load({
         'find.turn': '第 {turn} 回合',
         'find.more': '还有 {count} 条未显示',
         'find.outsideList': '当前第 {index} 条不在列表里',
+        'turnChanges.title': '本轮改动 {count} 个文件',
+        'turnChanges.aria': '历史轮改动文件',
         'rewind.nav': '撤回',
         'rewind.action': '撤回这条消息',
         'rewind.confirm': '确认撤回',
@@ -217,10 +219,10 @@ window.__ModuleLoader__.load({
         'feature.rewindRestore.maxSizeValue': '{value} MB',
         'feature.workspaceOrder.title': 'Auto-order workspaces',
         'feature.workspaceOrder.desc': 'Orders sidebar workspaces by the latest conversation; a manual drag order is overwritten.',
-        'workspace.pin': 'Pin project',
-        'workspace.unpin': 'Unpin project',
-        'workspace.pinFailed': 'Failed to update the pin',
-        'workspace.pinned': 'Pinned',
+        'workspace.pin': 'Exclude from auto-order',
+        'workspace.unpin': 'Include in auto-order',
+        'workspace.pinFailed': 'Failed to update',
+        'workspace.pinned': 'Excluded from auto-order',
         'rewind.attachmentSkipped': 'Skipped {count} oversized file(s)',
         'rewind.actionLatest': 'Rewind the latest message',
         'rewind.failed': 'Rewind failed: {reason}',
@@ -255,6 +257,8 @@ window.__ModuleLoader__.load({
         'find.turn': 'Turn {turn}',
         'find.more': '{count} more not shown',
         'find.outsideList': 'Current #{index} is outside the list',
+        'turnChanges.title': '{count} files changed in this turn',
+        'turnChanges.aria': 'Files changed in this turn',
         'rewind.nav': 'Rewind',
         'rewind.action': 'Rewind this message',
         'rewind.confirm': 'Confirm',
@@ -292,7 +296,7 @@ window.__ModuleLoader__.load({
       return typeof title === 'string' && ABSOLUTE_PATH.test(title) ? title : null
     }
 
-    /** 找卡片上那个「点了会预览」的按钮：先按类名，再退回「第一个 title 是绝对路径的按钮」。 */
+    /** 找卡片上那个“点了会预览”的按钮：先按类名，再退回“第一个 title 是绝对路径的按钮”。 */
     function findPreviewButton (card) {
       const byClass = card.querySelector(PREVIEW_BUTTON_SELECTOR)
       if (byClass !== null) return byClass
@@ -303,7 +307,7 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * 功能此刻是否生效：总开关与功能开关是「与」关系。
+     * 功能此刻是否生效：总开关与功能开关是“与”关系。
      * 读 settings 而不是宿主算好的 features：宿主模块未重载时 features 可能缺新键，
      * settings 合并后仍保留客户端默认值，右键在刷新页面后即可用。
      */
@@ -366,7 +370,7 @@ window.__ModuleLoader__.load({
         'rewind-restore': false,
         'workspace-order': true,
       },
-      /** 置顶的工作区 id，按置顶先后；右键菜单据此显示「置顶 / 取消置顶」。 */
+      /** 置顶的工作区 id，按置顶先后；右键菜单据此显示“置顶 / 取消置顶”。 */
       pinnedWorkspaces: [],
       settingsPath: '',
     }
@@ -476,7 +480,7 @@ window.__ModuleLoader__.load({
       mark.setAttribute('aria-label', mark.title)
       mark.innerHTML = PIN_SVG
       // 行根是横向 flex；标题容器可能是纵向布局，插进去会换行。
-      // 所以插到「标题容器之前」——即 folder 图标与标题文字之间。
+      // 所以插到“标题容器之前”——即 folder 图标与标题文字之间。
       const text = row.querySelector('[class*="projectText"]')
       if (text !== null && text.parentElement !== null) text.parentElement.insertBefore(mark, text)
       else row.appendChild(mark)
@@ -811,7 +815,7 @@ window.__ModuleLoader__.load({
       )
     }
     // 模板优先：通用键全部来自 S_BASE，这里只放本插件特有的结构样式。
-    /** 操作键帽：把「右键」「左键」这类操作词从说明文字里挑出来，视觉上先看到它。 */
+    /** 操作键帽：把“右键”“左键”这类操作词从说明文字里挑出来，视觉上先看到它。 */
     const KEYCAP = {
       display: 'inline-block', fontFamily: C.mono, fontSize: '11px', lineHeight: 1.4,
       padding: '1px 6px', borderRadius: '4px',
@@ -829,7 +833,7 @@ window.__ModuleLoader__.load({
     }
 
     // ═══ 5. 设置页（slot: settings.section）═════════════════════════════
-    /** 设置页导航图标：圆环 + 四向刻度（表示「舒适度调节」，跟随 currentColor）。 */
+    /** 设置页导航图标：圆环 + 四向刻度（表示“舒适度调节”，跟随 currentColor）。 */
     function SettingsIcon ({ size }) {
       const px = Number(size) || 18
       return h('svg', {
@@ -975,7 +979,7 @@ window.__ModuleLoader__.load({
 
       /**
        * 数值配置的滑条。拖动中只更新本地预览值，停手 350ms 才写盘。
-       * 范围必须与宿主 `NUMBER_LIMITS` 一致，否则会出现「页面能拖、服务端拒绝」。
+       * 范围必须与宿主 `NUMBER_LIMITS` 一致，否则会出现“页面能拖、服务端拒绝”。
        * @param {string} key - 配置键
        * @param {string} labelKey / hintKey / valueKey - 文案键（valueKey 带 {value}）
        * @param {number} min / max - 与宿主一致的取值范围
@@ -1212,7 +1216,7 @@ window.__ModuleLoader__.load({
         return ctx.contextMenus.register({
           id: 'dsh-comfort.workspace-pin',
           target: 'workspace',
-          // 排在「重命名」(100) 之前
+          // 排在“重命名”(100) 之前
           order: 80,
           resolve: ({ workspaceId }) => {
             const pinned = isWorkspacePinned(workspaceId)
@@ -1236,7 +1240,7 @@ window.__ModuleLoader__.load({
       }
 
       // 功能三：会话内查找（独立 chunk；加载失败只影响查找，不影响其他功能）
-      // 总是加载：只在开关打开时加载会让「首次关着、之后开启」必须刷新页面才生效；
+      // 总是加载：只在开关打开时加载会让“首次关着、之后开启”必须刷新页面才生效；
       // chunk 内部每次按键都现读 featureOn('find')，关着时不接管。
       if (typeof require.async === 'function') {
         ctx.effect(() => {
@@ -1271,6 +1275,24 @@ window.__ModuleLoader__.load({
             if (typeof disposeRewind === 'function') disposeRewind()
           }
         }, 'dsh-comfort-rewind')
+      }
+
+      // 历史轮改动文件列表：宿主摘要只在内存，靠插件补显；总是加载，缺数据时组件返回 null
+      if (typeof require.async === 'function') {
+        ctx.effect(() => {
+          let disposed = false
+          let disposeTail = null
+          require.async('./client.turn-changes.js')
+            .then((mod) => {
+              if (disposed) return
+              disposeTail = mod.mount(ctx, { t })
+            })
+            .catch((error) => console.warn(LOG, '历史改动卡加载失败：', error))
+          return () => {
+            disposed = true
+            if (typeof disposeTail === 'function') disposeTail()
+          }
+        }, 'dsh-comfort-turn-changes')
       }
 
       // 自研插件一律用 kind: 'list' 的槽位；single 槽位第二个注册会连带杀掉核心插件。

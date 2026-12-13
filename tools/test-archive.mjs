@@ -110,7 +110,7 @@ await check('恢复把文件写回变更前内容', async () => {
   assert.equal(readFileSync(file, 'utf8'), 'before')
 })
 
-// 上一轮的 P0：明细条数上限不能变成「提前停止恢复」
+// 上一轮的 P0：明细条数上限不能变成“提前停止恢复”
 await check('超过 MAX_REPORTED 的回合仍恢复全部文件', async () => {
   const dir = join(work, 'many')
   mkdirSync(dir, { recursive: true })

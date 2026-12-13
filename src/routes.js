@@ -1,7 +1,7 @@
 /**
  * 设置页与撤回、置顶用的 HTTP 路由。
  *
- * 七条：读状态、写设置、执行撤回、候选、已撤回回合、文件附件回读、工作区置顶。
+ * 八条：读状态、写设置、执行撤回、候选、已撤回回合、文件附件回读、工作区置顶、历史轮改动列表。
  * 连接准入由入口的 guard 统一执行（宿主 `connection.requestRejection`）：
  * 401 / 403 直接拒绝，服务缺失时放行。本文件只做参数校验与同源校验；
  * `rewind/file` 与置顶写操作另加同源校验，挡住浏览器里的跨站页面。
@@ -32,7 +32,7 @@ async function readBody (req) {
  * @param {() => object} deps.summary - 功能生效状态与设置路径
  * @param {object} deps.log - 插件 logger
  */
-export function createRoutes ({ getSettings, setSettings, persist, summary, rewind, restoreTurn, pins, reorder, log }) {
+export function createRoutes ({ getSettings, setSettings, persist, summary, rewind, restoreTurn, pins, reorder, changes, log }) {
   const describe = typeof summary === 'function' ? summary : () => ({})
 
   /** 读 URL 上的 query；原生 URL 解析失败时给空集。 */
@@ -313,6 +313,38 @@ export function createRoutes ({ getSettings, setSettings, persist, summary, rewi
           res.writeHead(500, JSON_HEADERS)
           res.end(JSON.stringify({ ok: false, reason: 'cuts-failed', error: error && error.message ? error.message : String(error) }))
         }
+      },
+    },
+    {
+      kind: 'exact',
+      path: '/api/dsh-comfort/changes',
+      handler: async (req, res) => {
+        if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405); res.end(); return }
+        const sessionId = requireSession(req, res)
+        if (sessionId === null) return
+        const rawSeq = queryOf(req).get('seq')
+        const seq = rawSeq === null || rawSeq.trim() === '' ? NaN : Number(rawSeq)
+        if (!Number.isInteger(seq)) {
+          res.writeHead(400, JSON_HEADERS)
+          res.end(JSON.stringify({ ok: false, reason: 'bad-request', error: '需要整数 seq' }))
+          return
+        }
+        const entry = typeof changes === 'function' ? changes(sessionId, seq) : null
+        if (entry === null) {
+          res.writeHead(404, JSON_HEADERS)
+          res.end(JSON.stringify({ ok: false, reason: 'not-found' }))
+          return
+        }
+        res.writeHead(200, JSON_HEADERS)
+        res.end(JSON.stringify({
+          ok: true,
+          turn: entry.turn,
+          cwd: entry.cwd,
+          files: entry.files,
+          total: entry.total,
+          added: entry.added,
+          deleted: entry.deleted,
+        }))
       },
     },
   ]

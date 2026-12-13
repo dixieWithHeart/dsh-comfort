@@ -1,5 +1,5 @@
 /**
- * 撤回的纯逻辑：把「已提交事件 + surface 序列」换算成一次 replace 计划。
+ * 撤回的纯逻辑：把“已提交事件 + surface 序列”换算成一次 replace 计划。
  *
  * DSH 的会话日志只追加。模型看到的上下文是日志的有序子集（surface）：
  * 一条 `user/message` 带上 `surfaceOp: { op: 'replace', startSeq, endSeq }`，
@@ -57,7 +57,7 @@ function carriesToolCall (event, callId) {
 
 /**
  * 回答消息对应的提问锚点：携带该 tool call 的 assistant 消息的 seq。
- * 撤回回答时从助手提问开始替换，才不会留下「有 call、没有 result」的残缺历史。
+ * 撤回回答时从助手提问开始替换，才不会留下“有 call、没有 result”的残缺历史。
  * @returns {number | null}
  */
 function questionAnchorSeq (events, callId) {
@@ -100,7 +100,7 @@ export function textOf (content) {
 export function listCandidates (events, surface, limit = 100) {
   const onSurface = new Set(Array.isArray(surface) ? surface : [])
   const list = Array.isArray(events) ? events : []
-  // 单遍扫描：向前遍历时维护「当前回合」，不再为每条候选重扫日志（原实现 O(n²)）
+  // 单遍扫描：向前遍历时维护“当前回合”，不再为每条候选重扫日志（原实现 O(n²)）
   const ordered = []
   let currentTurn = null
   for (const event of list) {
@@ -126,6 +126,9 @@ export function listCandidates (events, surface, limit = 100) {
       time: typeof event.time === 'number' ? event.time : 0,
       preview: textOf(event.data?.content),
       index: result.length + 1,
+      // 0.3.0 的 conversation.chat.user-actions 槽按 messageId 定位消息；
+      // 没有它时客户端退回 DOM 注入（旧宿主仍然工作）。
+      ...(typeof event.data?.id === 'string' && event.data.id !== '' ? { messageId: event.data.id } : {}),
       ...(callId === undefined ? {} : { callId }),
     })
   }
@@ -161,7 +164,7 @@ export function planInPlace (events, surface, seq) {
   if (targetIndex < 0) throw fail('not-on-surface', 'that message is no longer part of the model context')
 
   // 回答提问的消息：从携带该 tool call 的助手消息开始替换，
-  // 否则会留下「有 tool call、没有 tool result」的残缺历史。
+  // 否则会留下“有 tool call、没有 tool result”的残缺历史。
   const replyCallId = replyCallIdOf(target)
   if (replyCallId !== null) {
     const anchorSeq = questionAnchorSeq(list, replyCallId)

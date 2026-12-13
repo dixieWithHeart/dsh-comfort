@@ -40,7 +40,7 @@ $zh = Read-Text (Join-Path $Dir 'locale\zh.json')
 if ($zh) {
   try {
     $zhJson = $zh | ConvertFrom-Json
-    if ($zhJson.meta.title -eq '示例插件') { $errors += 'locale/zh.json 的 title 还是「示例插件」' }
+    if ($zhJson.meta.title -eq '示例插件') { $errors += 'locale/zh.json 的 title 还是“示例插件”' }
     if ($zhJson.meta.description -match '插件模板') { $errors += 'locale/zh.json 的 description 还是模板文案' }
   } catch { $errors += 'locale/zh.json 不是合法 JSON' }
 }
@@ -66,7 +66,7 @@ if ($patch) {
 $readme = Read-Text (Join-Path $Dir 'README.md')
 if ($readme) {
   if ($readme -match 'dsh-plugin-example') { $warns += 'README 仍含模板占位名 dsh-plugin-example' }
-  if ($readme -match '替换清单') { $warns += 'README 仍保留模板的「替换清单」章节，交付前考虑删掉' }
+  if ($readme -match '替换清单') { $warns += 'README 仍保留模板的“替换清单”章节，交付前考虑删掉' }
 }
 
 # ── 输出 ──────────────────────────────────────────────────────────────

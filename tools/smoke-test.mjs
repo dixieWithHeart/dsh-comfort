@@ -168,9 +168,10 @@ let applyError = null
 try { apply(ctx, undefined) } catch (error) { applyError = error }
 check('apply 在 mock ctx 下不抛错', () => assert.equal(applyError, null))
 
-check('注册了七条路由', () => assert.equal(registered.length, 7))
+check('注册了八条路由', () => assert.equal(registered.length, 8))
 check('路由路径符合前缀约定', () => {
   assert.deepEqual(registered.map((r) => r.path).sort(), [
+    '/api/dsh-comfort/changes',
     '/api/dsh-comfort/rewind',
     '/api/dsh-comfort/rewind/candidates',
     '/api/dsh-comfort/rewind/cuts',
@@ -180,6 +181,34 @@ check('路由路径符合前缀约定', () => {
     '/api/dsh-comfort/workspace/pin',
   ])
 })
+
+// ── 历史改动摘要（宿主侧持久化）────────────────────────────────────────
+const { createTurnChanges } = await import(pathToFileURL(join(ROOT, 'src', 'turn-changes.js')).href)
+let changeHandler = null
+const turnChanges = createTurnChanges({ log: { warn: () => {}, info: () => {} } })
+turnChanges.wire({
+  on: (event, fn) => { if (event === 'session/event') changeHandler = fn },
+  get: (name) => name === 'workspaceChanges'
+    ? {
+        summary: () => ({
+          turn: 2,
+          cwd: '/w',
+          files: [{ path: '/w/a.js', display: 'a.js', added: 3, deleted: 1 }],
+          total: 1,
+          added: 3,
+          deleted: 1,
+        }),
+      }
+    : undefined,
+})
+changeHandler({ id: 'session-turn-changes' }, { type: 'workspace/changes', seq: 42, data: { turn: 2 } })
+await new Promise((resolve) => setTimeout(resolve, 30))
+const storedChange = turnChanges.list('session-turn-changes', 42)
+check('历史改动摘要可读回', () => {
+  assert.ok(storedChange && storedChange.files.length === 1 && storedChange.files[0].display === 'a.js', JSON.stringify(storedChange))
+})
+check('未知轮次返回 null', () => assert.equal(turnChanges.list('session-turn-changes', 99), null))
+turnChanges.close()
 
 function makeRes () {
   return {
@@ -488,6 +517,17 @@ check('置顶标记卸载后不再插回', () => {
 check('chunk 在 files 白名单里', () => {
   assert.ok(pkg.files.includes('client.find.js'))
   assert.ok(pkg.files.includes('client.rewind.js'))
+  assert.ok(pkg.files.includes('client.turn-changes.js'))
+})
+check('历史改动 chunk 声明正确', () => {
+  assert.ok(existsSync(join(ROOT, 'client.turn-changes.js')), '缺少 client.turn-changes.js')
+  const chunk = read('client.turn-changes.js')
+  assert.ok(chunk.includes(`id: '${pkg.name}'`), 'chunk id 与包名不一致')
+  assert.ok(chunk.includes("chunk: 'client.turn-changes.js'"), 'chunk 名与文件名不一致')
+  assert.ok(chunk.includes('return { mount }'), 'chunk 未导出 mount')
+  assert.ok(chunk.includes("'conversation.chat.turnTail'"), '缺少 turnTail 槽位')
+  assert.ok(chunk.includes('/api/dsh-comfort/changes'), '缺少插件改动列表路由')
+  assert.ok(chunk.includes('/api/changes.summary'), '缺少宿主摘要探测')
 })
 check('撤回 chunk 声明正确', () => {
   assert.ok(existsSync(join(ROOT, 'client.rewind.js')), '缺少 client.rewind.js')
@@ -513,7 +553,7 @@ check('撤回 chunk 声明正确', () => {
   assert.ok(chunk.includes('diagnoseUnmappedRow'), '缺少回合号缺失时的诊断')
   assert.ok(chunk.includes('pairUnmappedRow'), '缺少无回合号消息的唯一配对')
   assert.ok(chunk.includes('all[all.length - 1] !== rows[0]'), '配对未限制为最后一条用户行')
-  assert.ok(chunk.includes('rewind.actionLatest'), '缺少「撤回最新一条」提示')
+  assert.ok(chunk.includes('rewind.actionLatest'), '缺少“撤回最新一条”提示')
   assert.ok(chunk.includes('rewindFailureReason'), '缺少撤回失败原因映射')
   assert.ok(chunk.includes('rewind.attachmentSkipped'), '缺少过大文件跳过提示')
   assert.ok(chunk.includes('void refreshCuts()'), '缺少并发撤回后的全量校正')

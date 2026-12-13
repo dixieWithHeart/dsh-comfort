@@ -1,6 +1,6 @@
 {
   "name": "dsh-comfort",
-  "version": "0.15.4",
+  "version": "0.16.1",
   "type": "module",
   "description": "把日常操作里最费手的事收进一个插件：右键交付卡片或改动卡用系统默认程序打开、Ctrl+F 会话内查找、用户消息 ↶ 撤回",
   "exports": {
@@ -15,6 +15,7 @@
     "client.js",
     "client.find.js",
     "client.rewind.js",
+    "client.turn-changes.js",
     "cordis.patch.yml",
     "locale/*.json",
     "icon.svg",
@@ -26,7 +27,7 @@
   },
   "dsh": {
     "engines": {
-      "dsh": ">=0.2.0-rc.2"
+      "dsh": ">=0.2.2-rc.5"
     },
     "bundle": {
       "patch": "./cordis.patch.yml"

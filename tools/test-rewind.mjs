@@ -18,7 +18,7 @@ const promptAttachments = await import(pathToFileURL(join(ROOT, 'src', 'prompt-a
 
 let passed = 0
 const failures = []
-/** 异步用例必须 await：同步 check 会把「全过」打在未捕获异常之前（踩坑第 28 条）。 */
+/** 异步用例必须 await：同步 check 会把“全过”打在未捕获异常之前（踩坑第 28 条）。 */
 async function check (name, fn) {
   try {
     await fn()
@@ -158,6 +158,14 @@ await check('listCandidates 最新在前且带回合号', () => {
   assert.deepEqual(list.map((item) => item.seq), [6, 2])
   assert.deepEqual(list.map((item) => item.turn), [2, 1])
   assert.equal(list[0].preview, '第二条')
+})
+
+await check('listCandidates 透传 messageId（0.3.0 用户操作槽）', () => {
+  const events = baseEvents()
+  events.find((item) => item.seq === 6).data.id = 'm-6'
+  const list = surface.listCandidates(events, SURFACE)
+  assert.equal(list[0].messageId, 'm-6', '有 id 时透传')
+  assert.equal('messageId' in list[1], false, '没有 id 时不要带该键')
 })
 
 await check('markerPayload 文本非空且来源可识别', () => {

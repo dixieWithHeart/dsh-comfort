@@ -3,7 +3,7 @@
  *
  * 顺序固定，来自宿主与参考实现的共同约束：
  *   1. 正在生成的回合必须先停（surface 不能在流式输出中裁剪）；
- *   2. 丢弃「下一步」的排队消息（它们属于将被回滚的未来）；
+ *   2. 丢弃“下一步”的排队消息（它们属于将被回滚的未来）；
  *   3. 等空闲后重新计算计划（等待期间 surface 可能已经变化）；
  *   4. 只追加上一条带 replace 的 marker。
  *
@@ -26,7 +26,7 @@ export const IDLE_TIMEOUT_MS = 20_000
 
 /**
  * 文件附件回读的默认上限（16 MiB）。
- * 路由会按用户设置传入 `rewindMaxFileMB`，这里只兜底「调用方没传」的情况。
+ * 路由会按用户设置传入 `rewindMaxFileMB`，这里只兜底“调用方没传”的情况。
  */
 export const DEFAULT_MAX_RESTORE_BYTES = 16 * 1024 * 1024
 
@@ -200,7 +200,7 @@ export function createRewind ({ getAgents, getSessions, getSessionQuery, getAtta
         log.warn(`rewind: readSession failed: ${error && error.message ? error.message : error}`)
       }
     }
-    // 兼容测试替身与「新建但尚未落盘」的会话：宿主已弃用该读取器，仅作兜底
+    // 兼容测试替身与“新建但尚未落盘”的会话：宿主已弃用该读取器，仅作兜底
     if (session && typeof session.snapshotEvents === 'function') {
       try {
         const events = session.snapshotEvents()

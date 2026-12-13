@@ -7,7 +7,7 @@
  *
  * 白名单是硬要求：只接受 DEFAULTS 里出现过的键——布尔按布尔校验，数值按
  * `NUMBER_LIMITS` 的范围校验。当前设置项都是标量，非法值回退到原值即可，
- * 不存在「集合被过滤后语义反转」的风险（踩坑第 33 条的边界）。
+ * 不存在“集合被过滤后语义反转”的风险（踩坑第 33 条的边界）。
  */
 
 import fs from 'node:fs'
@@ -19,7 +19,7 @@ import { SETTINGS_FILENAME, DEFAULTS, NUMBER_LIMITS } from './constants.js'
 /**
  * 模块加载即校验：每个整数默认值都必须有范围。
  * 缺范围时 sanitize / resolveOptions 会静默跳过该键——不会报错，但永远存不进去，
- * 用户只会看到「改了设置没反应」。所以把它变成启动期错误。
+ * 用户只会看到“改了设置没反应”。所以把它变成启动期错误。
  */
 for (const [key, value] of Object.entries(DEFAULTS)) {
   if (Number.isInteger(value) && NUMBER_LIMITS[key] === undefined) {

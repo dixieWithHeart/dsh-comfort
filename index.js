@@ -9,7 +9,7 @@
  * 三条装配规则：
  *   1. 可选服务（`ctx.inject` / `wctx.webServer`）先判存在，缺一个不能带走其他注册；
  *   2. 所有注册放进 `ctx.effect` 并返回清理函数；
- *   3. 不放「`enabled: false` 就 apply 早退」——那会让设置页也打不开，用户无法自行恢复。
+ *   3. 不放“`enabled: false` 就 apply 早退”——那会让设置页也打不开，用户无法自行恢复。
  *
  * @module dsh-comfort
  */
@@ -23,13 +23,14 @@ import { createWorkspaceOrder } from './src/workspace-order.js'
 import { createWorkspacePins } from './src/workspace-pins.js'
 import { restoreTurn } from './src/restore.js'
 import { createRoutes } from './src/routes.js'
+import { createTurnChanges } from './src/turn-changes.js'
 
 /** Loader identity for this plugin entry. 与 patch 行 id 一致。 */
 export const name = 'dsh-comfort'
 
 /**
  * 宿主侧没有硬依赖：交互入口在浏览器半区，宿主侧只做可选的文件快照与附件读取
- * （`ctx.get` 读不到时逐项降级）。显式声明空数组，是为了让「有没有依赖」在入口可见（契约 C03）。
+ * （`ctx.get` 读不到时逐项降级）。显式声明空数组，是为了让“有没有依赖”在入口可见（契约 C03）。
  */
 export const inject = []
 
@@ -72,8 +73,15 @@ export function apply (ctx, config) {
     }
   }, 'dsh-comfort-capture')
 
+  /** 历史轮改动摘要：宿主只存内存，这里落一份，供重启后补显文件列表。 */
+  const turnChanges = createTurnChanges({ log })
+  ctx.effect(() => {
+    turnChanges.wire(ctx)
+    return () => turnChanges.close()
+  }, 'dsh-comfort-turn-changes')
+
   /**
-   * 工作区自动排序：监听持久事件，按「最近互动」调 workspaceRegistry.insertBefore。
+   * 工作区自动排序：监听持久事件，按“最近互动”调 workspaceRegistry.insertBefore。
    * 置顶的工作区固定在最前；开关每次调度时现读，关闭后不再写入但保留已排顺序。
    */
   const pins = createWorkspacePins({
@@ -103,6 +111,7 @@ export function apply (ctx, config) {
           persist: (next) => saveSettings(log, next),
           summary,
           rewind,
+          changes: (sessionId, seq) => turnChanges.list(sessionId, seq),
           restoreTurn: (sessionId, turn) => restoreTurn({ archive, sessionId, turn, log }),
           pins,
           // 置顶是显式动作：即使自动排序关闭，也要立即把它移到最前

@@ -51,6 +51,8 @@ window.__ModuleLoader__.load({
     let sessionId = null
     let turnToSeq = new Map()
     let seqToTurn = new Map()
+    /** 0.3.0 的 user-actions 槽按 messageId 定位；旧宿主没有该字段，映射保持为空。 */
+    let messageIdToSeq = new Map()
     /** 回答提问的消息：callId → seq，按钮挂在提问卡片的回答气泡上。 */
     let callToSeq = new Map()
     /** 属于回答提问的 seq；这些消息自己的用户行是空占位，不往那里注入。 */
@@ -209,12 +211,14 @@ window.__ModuleLoader__.load({
         if (disposed || requestId !== candidatesRequest) return
         const next = new Map()
         const nextSeqTurn = new Map()
+        const nextMessage = new Map()
         const nextCall = new Map()
         const nextReplies = new Set()
         for (const item of Array.isArray(json.candidates) ? json.candidates : []) {
           if (!Number.isInteger(item?.turn) || !Number.isInteger(item?.seq)) continue
           next.set(item.turn, item.seq)
           nextSeqTurn.set(item.seq, item.turn)
+          if (typeof item.messageId === 'string' && item.messageId !== '') nextMessage.set(item.messageId, item.seq)
           if (typeof item.callId === 'string' && item.callId !== '') {
             nextCall.set(item.callId, item.seq)
             nextReplies.add(item.seq)
@@ -222,6 +226,7 @@ window.__ModuleLoader__.load({
         }
         turnToSeq = next
         seqToTurn = nextSeqTurn
+        messageIdToSeq = nextMessage
         callToSeq = nextCall
         replySeqs = nextReplies
         // 新候选已就位：之前为这些 turn 记的重试次数作废
@@ -233,7 +238,7 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * 为「比已知最新还新」的回合补拉候选。
+     * 为“比已知最新还新”的回合补拉候选。
      *
      * 新消息发出去后 DOM 立刻有行，但候选是挂载时拉的，`turnToSeq` 里没有它的 seq，
      * 于是按钮不出现，刷新页面才补上。已撤回的旧回合 turn 更小，不会命中这里。
@@ -321,7 +326,7 @@ window.__ModuleLoader__.load({
       applyHiddenTurns()
     }
 
-    /** 记下本次回填走的通道；同一通道只打一条，便于用户回报「用了哪条路」。 */
+    /** 记下本次回填走的通道；同一通道只打一条，便于用户回报“用了哪条路”。 */
     function noteRefillChannel (channel) {
       if (refillChannel === channel) return
       refillChannel = channel
@@ -341,7 +346,7 @@ window.__ModuleLoader__.load({
      *
      * 优先走宿主的 `InputActions.setDraft(text)`：它直接改 shell 持有的 Lexical 编辑器
      * 状态，React 重渲染不会把内容擦掉。0.8.0 及以前只写 DOM，与 Lexical 状态不同步，
-     * 用户实测「点完撤回输入框里是空的」。
+     * 用户实测“点完撤回输入框里是空的”。
      *
      * DOM 写入保留为回退：宿主没提供 inputActions，或 setDraft 抛错时才走。
      */
@@ -446,7 +451,7 @@ window.__ModuleLoader__.load({
       try {
         const query = `sessionId=${encodeURIComponent(readSessionId)}&seq=${seq}&index=${index}`
         const res = await fetch(`${API}/rewind/file?${query}`, { headers: { accept: 'application/json' } })
-        // 超过「单个文件上限」：不读、不回填，计入跳过数
+        // 超过“单个文件上限”：不读、不回填，计入跳过数
         if (res.status === 413) return { tooLarge: true }
         if (!res.ok) return null
         const json = await res.json()
@@ -578,7 +583,7 @@ window.__ModuleLoader__.load({
 
     /**
      * 把接口的 `restore` 结果翻成一句提示。
-     * 没有结果（未打开「恢复文件」或该回合没改文件）返回 null，不打扰用户。
+     * 没有结果（未打开“恢复文件”或该回合没改文件）返回 null，不打扰用户。
      */
     function restoreNoticeOf (restore) {
       if (!restore || typeof restore !== 'object') return null
@@ -602,7 +607,7 @@ window.__ModuleLoader__.load({
         : { text: translate('rewind.restored', { count: restored }), bad: false }
     }
 
-    /** 第一次点击只武装按钮：改成「确认」，3 秒内再点才执行。 */
+    /** 第一次点击只武装按钮：改成“确认”，3 秒内再点才执行。 */
     function armConfirm (btn, turn) {
       const later = Number.isInteger(turn)
         ? [...turnToSeq.keys()].filter((item) => item > turn).length
@@ -628,7 +633,7 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * 2026-11-28 停用：随「present/改动卡统一右键」与设置页收敛，撤回后不再自动重问。
+     * 2026-11-28 停用：随“present/改动卡统一右键”与设置页收敛，撤回后不再自动重问。
      * 代码保留供日后启用；恢复时取消 `onButtonClick` 里的调用注释即可。
      */
     // eslint-disable-next-line no-unused-vars -- 停用：撤回后重新提问
@@ -924,13 +929,13 @@ window.__ModuleLoader__.load({
 
     /**
      * 最新一条消息始终拿不到回合号时（例如还停在宿主的待提交区），
-     * 用候选里唯一的新回合与之配对。只有「未映射行 1 条 + 更新回合 1 个」才配对，
+     * 用候选里唯一的新回合与之配对。只有“未映射行 1 条 + 更新回合 1 个”才配对，
      * 避免把按钮挂到错误的行上、撤回错消息。
      */
     function pairUnmappedRow (rows) {
       if (rows.length !== 1 || sessionId === null) return
       const all = document.querySelectorAll(USER_ROW)
-      // 只给「文档中最后一条用户行」配对：历史行缺属性时，配错就会撤回别的消息
+      // 只给“文档中最后一条用户行”配对：历史行缺属性时，配错就会撤回别的消息
       if (all[all.length - 1] !== rows[0]) return
       if (rows[0].closest(TURN_ROW) !== null) return
       let maxMapped = 0
@@ -946,7 +951,7 @@ window.__ModuleLoader__.load({
       const { turn, seq } = fresh[0]
       if (replySeqs.has(seq)) return
       if (injectIntoRow(rows[0], seq, turn)) {
-        // 明确告知目标：这枚按钮撤的是最新一条，不是「这一行对应的旧消息」
+        // 明确告知目标：这枚按钮撤的是最新一条，不是“这一行对应的旧消息”
         const btn = rows[0].querySelector(`[${BTN_ATTR}]`)
         if (btn !== null) {
           btn.title = translate('rewind.actionLatest')
@@ -1039,6 +1044,7 @@ window.__ModuleLoader__.load({
           sessionId = current
           turnToSeq = new Map()
           seqToTurn = new Map()
+          messageIdToSeq = new Map()
           callToSeq = new Map()
           replySeqs = new Set()
           hiddenTurnSet = new Set()
@@ -1063,12 +1069,13 @@ window.__ModuleLoader__.load({
           void refreshCandidates()
         }, [current, props.seq])
         useEffect(() => {
-          // 卸载时清空：切到「还没有已完成回合」的会话时，turnTail 不会挂载，
+          // 卸载时清空：切到“还没有已完成回合”的会话时，turnTail 不会挂载，
           // 若保留旧 id，按钮会被注入到新会话的消息行并撤回旧会话。
           return () => {
             if (current !== null && sessionId === current) {
               sessionId = null
               turnToSeq = new Map()
+              messageIdToSeq = new Map()
               hiddenTurnSet = new Set()
               removeButtons()
             }
@@ -1090,6 +1097,50 @@ window.__ModuleLoader__.load({
         if (typeof props.useSession === 'function') return React.createElement(BridgeWithSession, props)
         return React.createElement(BridgeCore, { ...props, resolvedId: null })
       }
+
+      /**
+       * 0.3.0 的 `conversation.chat.user-actions` 槽：用户消息行内的官方动作位。
+       * 旧宿主没有该槽，DOM 注入仍照常工作；新宿主下两者都带 BTN_ATTR，
+       * 行内已有的按钮会让注入跳过，因此不会出现两枚 ↶。
+       */
+      const SlotAction = (props) => {
+        const ref = useRef(null)
+        const messageId = typeof props.messageId === 'string' && props.messageId !== '' ? props.messageId : null
+        useEffect(() => {
+          const btn = ref.current
+          if (btn === null || messageId === null) return undefined
+          btn.setAttribute(BTN_ATTR, '')
+          btn.setAttribute('data-comfort-rewind-plain', '')
+          btn.innerHTML = ICON
+          btn.title = translate('rewind.action')
+          btn.setAttribute('aria-label', translate('rewind.action'))
+          const pseudo = () => ({ preventDefault () {}, stopPropagation () {}, currentTarget: btn })
+          const handler = (event) => {
+            const seq = messageIdToSeq.get(messageId)
+            if (Number.isInteger(seq)) {
+              void onButtonClick(event, { seq, turn: seqToTurn.get(seq) })
+              return
+            }
+            // 候选尚未拉到（组件可能先于候选渲染）：拉一次再试，避免按钮看着有、点了没反应
+            void refreshCandidates().then(() => {
+              const next = messageIdToSeq.get(messageId)
+              if (Number.isInteger(next)) void onButtonClick(pseudo(), { seq: next, turn: seqToTurn.get(next) })
+            })
+          }
+          btn.addEventListener('click', handler)
+          ensureButtonVisible(btn)
+          return () => {
+            btn.removeEventListener('click', handler)
+            if (btn._confirmTimer) { clearTimeout(btn._confirmTimer); btn._confirmTimer = null }
+          }
+        }, [messageId])
+        return React.createElement('button', { ref, type: 'button' })
+      }
+
+      const disposeSlotAction = ctx.slots.inject('conversation.chat.user-actions', () => ctx.slots.register(
+        { name: 'conversation.chat.user-actions', id: 'dsh-comfort-rewind', order: 90, locale: NS, label: () => translate('rewind.action') },
+        SlotAction,
+      ))
 
       const disposeBridge = ctx.slots.inject('conversation.chat.turnTail', () => ctx.slots.register(
         { name: 'conversation.chat.turnTail', id: 'dsh-comfort-rewind-bridge', order: 90, locale: NS, label: () => translate('rewind.nav') },
@@ -1132,6 +1183,7 @@ window.__ModuleLoader__.load({
           observer = null
         }
         removeButtons()
+        try { disposeSlotAction() } catch { /* 已卸载 */ }
         try { disposeBridge() } catch { /* 已卸载 */ }
         if (toastHideTimer) { clearTimeout(toastHideTimer); toastHideTimer = null }
         if (toastRemoveTimer) { clearTimeout(toastRemoveTimer); toastRemoveTimer = null }

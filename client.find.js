@@ -559,7 +559,7 @@ window.__ModuleLoader__.load({
         noticeTimer = null
       }
       clearMarks()
-      // entries 必须一起清：只清 count 会让「重开后计数 0、列表却还在」自相矛盾
+      // entries 必须一起清：只清 count 会让“重开后计数 0、列表却还在”自相矛盾
       setState({ open: false, count: 0, active: 0, badRegex: null, notice: '', entries: [] })
     }
 
@@ -867,7 +867,7 @@ window.__ModuleLoader__.load({
             if (state.open) close()
             else {
               setState({ open: true })
-              // 关闭时高亮已清掉；重开把上次查询的结果扫回来，否则计数会显示「无结果」
+              // 关闭时高亮已清掉；重开把上次查询的结果扫回来，否则计数会显示“无结果”
               if (state.query) schedule()
             }
             return

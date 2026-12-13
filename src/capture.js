@@ -1,12 +1,12 @@
 /**
- * 捕获：把「哪个回合在看哪个文件」接起来，交给归档在变更前保存原文。
+ * 捕获：把“哪个回合在看哪个文件”接起来，交给归档在变更前保存原文。
  *
  * 三条线：
  *   · `session/event` 跟踪每个会话当前打开的回合；
  *   · `tools/pre-execute` 用 WeakMap 把一次工具执行映射回它的会话（必须 `return next()`）；
  *   · `fs/write-intent` / `fs/edit-intent` / `fs/delete-intent` 在真正落盘前读目标文件。
  *
- * 捕获始终运行（不论「撤回时恢复文件」开关），这样用户打开开关后能恢复更早的回合。
+ * 捕获始终运行（不论“撤回时恢复文件”开关），这样用户打开开关后能恢复更早的回合。
  * 所有异常都只 warn：捕获失败只损失一次恢复，不能影响正在进行的工具调用。
  *
  * 回合只从 `session/event` 追踪：不使用宿主已弃用的 `snapshotEvents()`。插件中途挂载时
@@ -35,7 +35,7 @@ export function createCapture ({ archive, log }) {
   }
 
   function wire (ctx) {
-    // 精简上下文（测试替身、无事件总线的组合）直接降级为「不捕获」
+    // 精简上下文（测试替身、无事件总线的组合）直接降级为“不捕获”
     if (typeof ctx.on !== 'function') return
     ctx.on('session/event', (session, event) => {
       try {
