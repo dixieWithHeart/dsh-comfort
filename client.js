@@ -3,8 +3,9 @@
 //
 // 两件事：
 //   1. 设置页（settings.section）：功能卡 + 总开关，全部无感保存；
-//   2. 交付卡片点击拦截：命中 [data-presented-file] 后改调宿主
-//      session.openWorkspacePath({ path })，交给系统默认程序。
+//   2. 卡片右键打开：命中 [data-presented-file] / [data-changed-files] 后改调宿主
+//      remote.desktopFiles.open({ path })（旧宿主退回 session.openWorkspacePath），
+//      交给系统默认程序。
 //
 // 契约：
 //   · window.__ModuleLoader__.load({ id, factory }) —— id 必须等于包名
@@ -35,6 +36,8 @@ window.__ModuleLoader__.load({
     const DEFAULT_MAX_FILE_MB = 16
     const DEFAULT_FIND_LIST_LIMIT = 100
     const DEFAULT_FIND_CONTEXT_CHARS = 50
+    /** 与宿主 STRING_LIMITS.continueWhitelist / continueBlacklist 一致；超长提交会被服务端回退。 */
+    const MAX_CONTINUE_LIST_CHARS = 2000
 
     /** 交付卡片容器标记，由 ui-deliverables 打在 div 上。 */
     const CARD_SELECTOR = '[data-presented-file]'
@@ -44,6 +47,12 @@ window.__ModuleLoader__.load({
     const CHANGES_SELECTOR = '[data-changed-files]'
     /** 绝对路径的样子：盘符、UNC 或 POSIX 根。避免把普通 title 文案当路径。 */
     const ABSOLUTE_PATH = /^(?:[A-Za-z]:[\\/]|\\\\|\/)/
+
+    /**
+     * 0.3.0 起原生打开改走 `remote.desktopFiles.open({ path })`；`remote.session.openWorkspacePath`
+     * 已在新宿主源码里移除，只在旧宿主上存在。用可选注入拿新命名空间，拿不到时回退旧通道。
+     */
+    let desktopFiles = null
 
     /**
      * 客户端功能注册表（与 src/constants.js 的 FEATURES 保持 id 集合一致；
@@ -79,6 +88,12 @@ window.__ModuleLoader__.load({
         settingsKey: 'autoOrderWorkspaces',
         titleKey: 'feature.workspaceOrder.title',
         descKey: 'feature.workspaceOrder.desc',
+      },
+      {
+        id: 'interrupt-continue',
+        settingsKey: 'continueEnabled',
+        titleKey: 'feature.continue.title',
+        descKey: 'feature.continue.desc',
       },
     ]
 
@@ -122,6 +137,35 @@ window.__ModuleLoader__.load({
         'feature.rewindRestore.maxSizeValue': '{value} MB',
         'feature.workspaceOrder.title': '工作区自动排序',
         'feature.workspaceOrder.desc': '按最近对话时间排列左侧工作区；手动拖拽的顺序会被覆盖。',
+        'feature.workspaceOrder.pauseOnHover': '悬停时暂停排序',
+        'feature.workspaceOrder.pauseOnHoverDesc': '鼠标停在左侧工作区 / 会话列表时不重排，移开后 2 秒再排。',
+        'feature.workspaceOrder.turnEndOnly': '只在回合结束时排序',
+        'feature.workspaceOrder.turnEndOnlyDesc': '关闭时用户消息与回合结束都会触发；开启后只在每轮回答结束时排序。',
+        'feature.continue.title': '中断继续',
+        'feature.continue.desc': '回合因临时故障（超时 / 限流 / 服务器错误 / 网络错误 / 空响应 / 流提前结束）中断后，自动补发 continue 继续跑；余额或配额不足默认不续跑。',
+        'feature.continue.maxRetries': '最大连续次数',
+        'feature.continue.maxRetriesHint': '同一会话连续失败达到该次数后停止续跑；下一回合成功或你手动发消息后重置。',
+        'feature.continue.maxRetriesValue': '{value} 次',
+        'feature.continue.mode': '名单模式',
+        'feature.continue.mode.whitelist': '白名单',
+        'feature.continue.mode.blacklist': '黑名单',
+        'feature.continue.modeWhitelistDesc': '只续跑名单里列出的错误场景；留空表示不续跑任何错误。',
+        'feature.continue.modeBlacklistDesc': '续跑名单之外的错误（不可恢复错误始终排除）。',
+        'feature.continue.whitelist': '白名单错误码 / 场景',
+        'feature.continue.whitelistHint': '逗号或换行分隔，匹配错误 code（含 cause 链）或错误文本。DSH 常见码：TIMEOUT 超时、RATE_LIMIT 请求限流、SERVER 服务器错误、TRANSPORT 网络错误、EMPTY_RESPONSE 空响应、STREAM_CLOSED 流提前结束、QUOTA 配额已用尽、ACCOUNT_QUOTA 账户余额或配额不足；输出截断（max-tokens）另有开关。',
+        'feature.continue.whitelistPlaceholder': '例如 TIMEOUT, RATE_LIMIT',
+        'feature.continue.blacklist': '黑名单错误码 / 场景',
+        'feature.continue.blacklistHint': '逗号或换行分隔，名单中的错误不续跑。不可恢复错误（AUTH、凭据无效或缺失、上下文超出窗口、请求无效、已中止等）在两种模式下都永不续跑。',
+        'feature.continue.blacklistPlaceholder': '例如 QUOTA, ACCOUNT_QUOTA',
+        'feature.continue.maxTokens': '输出截断时续跑',
+        'feature.continue.maxTokensDesc': '回合因输出达到长度上限结束时也补发 continue；关掉只处理错误。',
+        'feature.continue.last': '最近一次续跑：{time} · 第 {count}/{max} 次 · {result}',
+        'feature.continue.lastNone': '最近一次续跑：暂无',
+        'feature.continue.lastSent': '已发送（{code}）',
+        'feature.continue.lastSkipped': '已取消（{code}）',
+        'feature.continue.lastFailed': '发送失败（{code}）',
+        'feature.continue.current': '当前最高连续失败：{count}/{max}',
+        saved: '已保存',
         'workspace.pin': '不自动排序',
         'workspace.unpin': '恢复自动排序',
         'workspace.pinFailed': '操作失败',
@@ -160,7 +204,19 @@ window.__ModuleLoader__.load({
         'find.turn': '第 {turn} 回合',
         'find.more': '还有 {count} 条未显示',
         'find.outsideList': '当前第 {index} 条不在列表里',
-        'turnChanges.title': '本轮改动 {count} 个文件',
+        'turnChanges.title': '已编辑 {count} 个文件',
+        'turnChanges.singleTitle': '已编辑 {name}',
+        'turnChanges.added': '+{count}',
+        'turnChanges.deleted': '-{count}',
+        'turnChanges.binary': '二进制',
+        'turnChanges.oversized': '过大',
+        'turnChanges.openReview': '在侧边栏查看本轮改动',
+        'turnChanges.all': '全部 {count} 个文件',
+        'turnChanges.expandAria': '展开全部 {count} 个改动文件',
+        'turnChanges.collapse': '收起',
+        'turnChanges.collapseAria': '收起改动文件列表',
+        'turnChanges.preview': '在侧边栏预览',
+        'turnChanges.viewFile': '查看 {name} 的改动',
         'turnChanges.aria': '历史轮改动文件',
         'rewind.nav': '撤回',
         'rewind.action': '撤回这条消息',
@@ -219,6 +275,35 @@ window.__ModuleLoader__.load({
         'feature.rewindRestore.maxSizeValue': '{value} MB',
         'feature.workspaceOrder.title': 'Auto-order workspaces',
         'feature.workspaceOrder.desc': 'Orders sidebar workspaces by the latest conversation; a manual drag order is overwritten.',
+        'feature.workspaceOrder.pauseOnHover': 'Pause while hovering',
+        'feature.workspaceOrder.pauseOnHoverDesc': 'Keep the sidebar still while the pointer is over the workspace or session list; reorder 2 seconds after it leaves.',
+        'feature.workspaceOrder.turnEndOnly': 'Sort at turn end only',
+        'feature.workspaceOrder.turnEndOnlyDesc': 'Off: both your message and the turn end trigger a reorder. On: only the end of a reply does.',
+        'feature.continue.title': 'Continue on interrupt',
+        'feature.continue.desc': 'When a turn stops on a temporary failure (timeout, rate limit, server error, network error, empty response, or stream closed), send continue automatically; quota or balance exhaustion is not continued by default.',
+        'feature.continue.maxRetries': 'Consecutive limit',
+        'feature.continue.maxRetriesHint': 'Stop continuing after this many consecutive failures; a successful turn or your own message resets the count.',
+        'feature.continue.maxRetriesValue': '{value}',
+        'feature.continue.mode': 'List mode',
+        'feature.continue.mode.whitelist': 'Whitelist',
+        'feature.continue.mode.blacklist': 'Blacklist',
+        'feature.continue.modeWhitelistDesc': 'Continue only the errors listed below; an empty list continues nothing.',
+        'feature.continue.modeBlacklistDesc': 'Continue every error not listed below (unrecoverable errors are always excluded).',
+        'feature.continue.whitelist': 'Whitelist codes / scenarios',
+        'feature.continue.whitelistHint': 'Comma or newline separated; matched against error code (including the cause chain) or error text. Common DSH codes: TIMEOUT, RATE_LIMIT, SERVER, TRANSPORT, EMPTY_RESPONSE, STREAM_CLOSED, QUOTA, ACCOUNT_QUOTA; output truncation (max-tokens) has its own switch.',
+        'feature.continue.whitelistPlaceholder': 'e.g. TIMEOUT, RATE_LIMIT',
+        'feature.continue.blacklist': 'Blacklist codes / scenarios',
+        'feature.continue.blacklistHint': 'Comma or newline separated; matching errors are not continued. Unrecoverable errors (AUTH, invalid or missing credentials, context window exceeded, invalid request, aborted, etc.) are never continued in either mode.',
+        'feature.continue.blacklistPlaceholder': 'e.g. QUOTA, ACCOUNT_QUOTA',
+        'feature.continue.maxTokens': 'Continue on output truncation',
+        'feature.continue.maxTokensDesc': 'Also send continue when a turn stops at the length limit; off handles errors only.',
+        'feature.continue.last': 'Last continue: {time} · attempt {count}/{max} · {result}',
+        'feature.continue.lastNone': 'Last continue: none',
+        'feature.continue.lastSent': 'sent ({code})',
+        'feature.continue.lastSkipped': 'skipped ({code})',
+        'feature.continue.lastFailed': 'send failed ({code})',
+        'feature.continue.current': 'Highest consecutive failures: {count}/{max}',
+        saved: 'Saved',
         'workspace.pin': 'Exclude from auto-order',
         'workspace.unpin': 'Include in auto-order',
         'workspace.pinFailed': 'Failed to update',
@@ -257,7 +342,19 @@ window.__ModuleLoader__.load({
         'find.turn': 'Turn {turn}',
         'find.more': '{count} more not shown',
         'find.outsideList': 'Current #{index} is outside the list',
-        'turnChanges.title': '{count} files changed in this turn',
+        'turnChanges.title': 'Edited {count} files',
+        'turnChanges.singleTitle': 'Edited {name}',
+        'turnChanges.added': '+{count}',
+        'turnChanges.deleted': '-{count}',
+        'turnChanges.binary': 'binary',
+        'turnChanges.oversized': 'too large',
+        'turnChanges.openReview': 'Review this turn’s changes in the sidebar',
+        'turnChanges.all': 'All {count} files',
+        'turnChanges.expandAria': 'Show all {count} changed files',
+        'turnChanges.collapse': 'Collapse',
+        'turnChanges.collapseAria': 'Collapse changed files',
+        'turnChanges.preview': 'Preview in sidebar',
+        'turnChanges.viewFile': 'View changes to {name}',
         'turnChanges.aria': 'Files changed in this turn',
         'rewind.nav': 'Rewind',
         'rewind.action': 'Rewind this message',
@@ -362,6 +459,15 @@ window.__ModuleLoader__.load({
         rewindRestoreFiles: false,
         rewindMaxFileMB: 16,
         autoOrderWorkspaces: true,
+        autoOrderTurnEndOnly: false,
+        autoOrderPauseOnHover: true,
+        continueEnabled: true,
+        continueMaxRetries: 20,
+        continueFilterMode: 'whitelist',
+        continueWhitelist: 'TIMEOUT, RATE_LIMIT, SERVER, TRANSPORT, EMPTY_RESPONSE, STREAM_CLOSED',
+        continueBlacklist: 'QUOTA, ACCOUNT_QUOTA, UNKNOWN, PI_AI_ERROR',
+        continueMaxTokens: true,
+        continueMessage: 'continue',
       },
       features: {
         'open-native': true,
@@ -369,7 +475,9 @@ window.__ModuleLoader__.load({
         rewind: true,
         'rewind-restore': false,
         'workspace-order': true,
+        'interrupt-continue': true,
       },
+      continue: { enabled: true, retryCount: 0, maxRetries: 20, pending: false, last: null },
       /** 置顶的工作区 id，按置顶先后；右键菜单据此显示“置顶 / 取消置顶”。 */
       pinnedWorkspaces: [],
       settingsPath: '',
@@ -391,32 +499,46 @@ window.__ModuleLoader__.load({
           features: j.features || state.features,
           pinnedWorkspaces: Array.isArray(j.pinnedWorkspaces) ? j.pinnedWorkspaces : state.pinnedWorkspaces,
           settingsPath: j.settingsPath || state.settingsPath,
+          continue: j.continue || state.continue,
         }
       } catch (e) {
         state = { ...state, loading: false, error: (e && e.message) || '无法连接宿主路由' }
       }
       emit()
+      workspaceHoverHold?.sync()
       syncWorkspacePinMarks()
     }
 
+    /**
+     * 设置写入串行化：模式切换会先因 textarea 失焦提交旧名单，再提交新模式（两个 /set），
+     * 并发写入的响应乱序会用旧整份 settings 覆盖新状态，界面短暂回滚到改前值。
+     */
+    let saveQueue = Promise.resolve()
     async function save (patch) {
-      const r = await fetch(API + '/set', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(patch),
-      })
-      let j = null
-      try { j = await r.json() } catch { /* 非 JSON 响应按失败处理 */ }
-      if (!r.ok || !j || j.ok === false) throw new Error((j && j.error) || ('HTTP ' + r.status))
-      state = {
-        ...state,
-        settings: { ...state.settings, ...(j.settings || {}) },
-        features: j.features || state.features,
-        settingsPath: j.settingsPath || state.settingsPath,
-        error: null,
+      const run = async () => {
+        const r = await fetch(API + '/set', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(patch),
+        })
+        let j = null
+        try { j = await r.json() } catch { /* 非 JSON 响应按失败处理 */ }
+        if (!r.ok || !j || j.ok === false) throw new Error((j && j.error) || ('HTTP ' + r.status))
+        state = {
+          ...state,
+          settings: { ...state.settings, ...(j.settings || {}) },
+          features: j.features || state.features,
+          settingsPath: j.settingsPath || state.settingsPath,
+          continue: j.continue || state.continue,
+          error: null,
+        }
+        emit()
+        workspaceHoverHold?.sync()
+        return j
       }
-      emit()
-      return j
+      const result = saveQueue.then(run, run)
+      saveQueue = result.catch(() => {})
+      return result
     }
 
     /** 当前工作区是否置顶（右键菜单据此显示动作）。 */
@@ -509,6 +631,78 @@ window.__ModuleLoader__.load({
       })
     }
 
+    /** 侧栏悬停控制器：设置变化时用于立即释放挂起。 */
+    let workspaceHoverHold = null
+
+    /**
+     * 侧栏悬停挂起：鼠标位于 `[data-sidebar-list-area]` 时让 Host 暂停自动排序。
+     * 进入发 held:true（TTL 15s），停留期间每 5s 续期；离开 / 页面隐藏 / 卸载时 held:false。
+     * 只在总开关、工作区排序与“悬停时暂停”都开启时发送。
+     */
+    function installWorkspaceHoverHold () {
+      if (typeof document === 'undefined' || typeof document.addEventListener !== 'function'
+        || typeof window === 'undefined' || typeof window.addEventListener !== 'function') {
+        return { sync: () => {}, dispose: () => {} }
+      }
+      const LIST_AREA = '[data-sidebar-list-area]'
+      const TTL_MS = 15000
+      const HEARTBEAT_MS = 5000
+      let held = false
+      let heartbeat = null
+      const post = (body) => {
+        try {
+          void fetch(`${API}/workspace/hold`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify(body),
+          }).catch(() => {})
+        } catch {
+          /* fetch 不可用时静默跳过（测试 / 非浏览器环境） */
+        }
+      }
+      const allowed = () => featureOn('workspace-order') && setting('autoOrderPauseOnHover', true) !== false
+      const inList = (node) => node != null && typeof node.closest === 'function' && node.closest(LIST_AREA) !== null
+      const sendHold = () => post({ held: true, ttlMs: TTL_MS })
+      const start = () => {
+        if (held) return
+        held = true
+        sendHold()
+        heartbeat = setInterval(sendHold, HEARTBEAT_MS)
+      }
+      const stop = () => {
+        if (!held) return
+        held = false
+        if (heartbeat !== null) {
+          clearInterval(heartbeat)
+          heartbeat = null
+        }
+        post({ held: false })
+      }
+      const onOver = (event) => {
+        if (allowed() && inList(event.target)) start()
+      }
+      const onOut = (event) => {
+        if (!held) return
+        if (inList(event.target) && !inList(event.relatedTarget)) stop()
+      }
+      const onVisibility = () => { if (document.hidden) stop() }
+      const onPageHide = () => stop()
+      document.addEventListener('pointerover', onOver, true)
+      document.addEventListener('pointerout', onOut, true)
+      document.addEventListener('visibilitychange', onVisibility)
+      window.addEventListener('pagehide', onPageHide)
+      return {
+        sync: () => { if (!allowed()) stop() },
+        dispose: () => {
+          document.removeEventListener('pointerover', onOver, true)
+          document.removeEventListener('pointerout', onOut, true)
+          document.removeEventListener('visibilitychange', onVisibility)
+          window.removeEventListener('pagehide', onPageHide)
+          stop()
+        },
+      }
+    }
+
     /** 置顶 / 取消置顶：写宿主数据文件，并让宿主立刻重排一次。 */
     async function setWorkspacePinned (workspaceId, pinned) {
       const r = await fetch(API + '/workspace/pin', {
@@ -536,7 +730,7 @@ window.__ModuleLoader__.load({
     }
 
     // ═══ 4. 样式（只用主题 token，全部带 fallback）══════════════════════
-    // @ui-kit v1.4.3  共享 UI 基座（源：plugins/_shared/ui-kit.js；改源后重新复制本段）
+    // @ui-kit v1.4.4  共享 UI 基座（源：plugins/_shared/ui-kit.js；改源后重新复制本段）
     // ═════════════════════════════ [C] 颜色 token ═════════════════════════
     const C = {
       border: 'var(--dsw-alias-border-subtle, rgba(130,130,140,0.28))',
@@ -773,7 +967,7 @@ window.__ModuleLoader__.load({
         },
           h('span', { style: P.sectionTitle }, title),
           hint ? h('span', { style: P.sectionHint }, hint) : null,
-          h('span', { style: P.sectionChevron }, open ? '▾' : '▸'),
+          h('span', { style: P.sectionChevron }, open ? 'v' : '>'),
         ),
         h('div', { style: open ? P.sectionBody : { ...P.sectionBody, display: 'none' } }, children),
       )
@@ -814,6 +1008,7 @@ window.__ModuleLoader__.load({
         }, label))
       )
     }
+
     // 模板优先：通用键全部来自 S_BASE，这里只放本插件特有的结构样式。
     /** 操作键帽：把“右键”“左键”这类操作词从说明文字里挑出来，视觉上先看到它。 */
     const KEYCAP = {
@@ -877,6 +1072,10 @@ window.__ModuleLoader__.load({
       const [msg, setMsg] = useState(null)
       /** 滑条拖动中的本地值（按配置键）：轮询回来之前以它为准，避免拖到一半被旧值弹回。 */
       const [preview, setPreview] = useState({})
+      /** 当前模式名单文本框的草稿：{ mode, text }；失焦才保存，避免轮询盖掉正在输入的内容。 */
+      const [listDraft, setListDraft] = useState(null)
+      /** 同一草稿的 ref：卸载清理时用来补一次保存（cleanup 闭包读不到最新 state）。 */
+      const listDraftRef = useRef(null)
       useEffect(() => {
         const keys = Object.keys(preview)
         if (keys.length === 0) return
@@ -945,7 +1144,67 @@ window.__ModuleLoader__.load({
           pendingSaves.current = {}
           if (Object.keys(patch).length > 0) void persist(patch)
         }
+        // 名单草稿未失焦就切走页面：补一次保存（persist 会 flash，已卸载，直接用 save）
+        if (listDraftRef.current !== null) {
+          const draft = listDraftRef.current
+          listDraftRef.current = null
+          const key = draft.mode === 'blacklist' ? 'continueBlacklist' : 'continueWhitelist'
+          if (draft.text !== String(state.settings[key] || '')) {
+            void save({ [key]: draft.text }).catch(() => {})
+          }
+        }
       }, [persist])
+
+      const cont = s.continue || {}
+      const lastContinue = cont.last
+      const formatCode = (last) => {
+        if (!last) return ''
+        const code = String(last.code || '')
+        const label = typeof last.codeLabel === 'string' ? last.codeLabel : ''
+        return label ? `${label}（${code}）` : code
+      }
+      const lastContinueText = lastContinue
+        ? t('feature.continue.last', {
+          time: new Date(lastContinue.at).toLocaleTimeString(),
+          count: lastContinue.attempt,
+          max: lastContinue.maxRetries,
+          result: t(
+            lastContinue.result === 'sent'
+              ? 'feature.continue.lastSent'
+              : lastContinue.result === 'skipped' ? 'feature.continue.lastSkipped' : 'feature.continue.lastFailed',
+            { code: formatCode(lastContinue) },
+          ),
+        })
+        : t('feature.continue.lastNone')
+      const activeMode = s.settings.continueFilterMode === 'blacklist' ? 'blacklist' : 'whitelist'
+      const activeListKey = activeMode === 'blacklist' ? 'continueBlacklist' : 'continueWhitelist'
+      const listValue = listDraft !== null && listDraft.mode === activeMode
+        ? listDraft.text
+        : String(s.settings[activeListKey] || '')
+      const takeDraft = (mode) => {
+        const pending = listDraftRef.current
+        if (!pending || pending.mode !== mode) return null
+        listDraftRef.current = null
+        setListDraft(null)
+        return pending
+      }
+      const commitList = (mode) => {
+        const pending = takeDraft(mode)
+        if (pending === null) return
+        const key = mode === 'blacklist' ? 'continueBlacklist' : 'continueWhitelist'
+        if (pending.text === String(s.settings[key] || '')) return
+        void persist({ [key]: pending.text }, t('saved'))
+      }
+      const changeMode = (mode) => {
+        if (mode === activeMode) return
+        const pending = takeDraft(activeMode)
+        const patch = { continueFilterMode: mode }
+        if (pending !== null) {
+          const key = activeMode === 'blacklist' ? 'continueBlacklist' : 'continueWhitelist'
+          if (pending.text !== String(s.settings[key] || '')) patch[key] = pending.text
+        }
+        void persist(patch, t('saved'))
+      }
 
       const enabled = Boolean(s.settings.enabled)
       const features = s.features || {}
@@ -1064,7 +1323,76 @@ window.__ModuleLoader__.load({
                 !Boolean(s.settings.rewindRestoreFiles),
               ),
             )),
-            featureCard('workspace-order'),
+            featureCard('workspace-order', h(Stack, { gap: '12px' },
+              h(Row, {
+                title: t('feature.workspaceOrder.pauseOnHover'),
+                desc: t('feature.workspaceOrder.pauseOnHoverDesc'),
+                control: featureToggle('autoOrderPauseOnHover', 'feature.workspaceOrder.pauseOnHover'),
+              }),
+              h(Row, {
+                title: t('feature.workspaceOrder.turnEndOnly'),
+                desc: t('feature.workspaceOrder.turnEndOnlyDesc'),
+                control: featureToggle('autoOrderTurnEndOnly', 'feature.workspaceOrder.turnEndOnly'),
+              }),
+            )),
+            featureCard('interrupt-continue', h(Stack, { gap: '12px' },
+              numberSlider(
+                'continueMaxRetries', 'feature.continue.maxRetries', 'feature.continue.maxRetriesHint',
+                1, 100, 20, 'feature.continue.maxRetriesValue', !Boolean(s.settings.continueEnabled),
+              ),
+              h('div', { style: S.field },
+                h('span', { style: S.rowTitle }, t('feature.continue.mode')),
+                h(ChipGroup, {
+                  value: activeMode,
+                  options: [
+                    ['whitelist', t('feature.continue.mode.whitelist')],
+                    ['blacklist', t('feature.continue.mode.blacklist')],
+                  ],
+                  disabled: !Boolean(s.settings.continueEnabled),
+                  onChange: changeMode,
+                }),
+                h('span', { style: S.hint }, t(activeMode === 'blacklist'
+                  ? 'feature.continue.modeBlacklistDesc'
+                  : 'feature.continue.modeWhitelistDesc')),
+              ),
+              h('div', { style: S.field },
+                h('span', { style: S.rowTitle }, t(
+                  activeMode === 'blacklist' ? 'feature.continue.blacklist' : 'feature.continue.whitelist',
+                )),
+                h('textarea', {
+                  rows: 3,
+                  style: S.textarea,
+                  value: listValue,
+                  maxLength: MAX_CONTINUE_LIST_CHARS,
+                  placeholder: t(
+                    activeMode === 'blacklist' ? 'feature.continue.blacklistPlaceholder' : 'feature.continue.whitelistPlaceholder',
+                  ),
+                  'aria-label': t(
+                    activeMode === 'blacklist' ? 'feature.continue.blacklist' : 'feature.continue.whitelist',
+                  ),
+                  disabled: !Boolean(s.settings.continueEnabled),
+                  onChange: (e) => {
+                    const next = { mode: activeMode, text: e.target.value }
+                    listDraftRef.current = next
+                    setListDraft(next)
+                  },
+                  onBlur: () => commitList(activeMode),
+                }),
+                h('span', { style: S.hint }, t(
+                  activeMode === 'blacklist' ? 'feature.continue.blacklistHint' : 'feature.continue.whitelistHint',
+                )),
+              ),
+              h(Row, {
+                title: t('feature.continue.maxTokens'),
+                desc: t('feature.continue.maxTokensDesc'),
+                control: featureToggle('continueMaxTokens', 'feature.continue.maxTokens'),
+              }),
+              h('span', { style: S.hint }, t('feature.continue.current', {
+                count: Number(cont.retryCount) || 0,
+                max: Number(cont.maxRetries) || 20,
+              })),
+              h('span', { style: S.hint }, lastContinueText),
+            )),
           ),
         ],
       })
@@ -1092,12 +1420,18 @@ window.__ModuleLoader__.load({
 
     /** 交给宿主用系统默认程序打开。返回是否已受理（调用本身是异步的）。 */
     function openWithDefaultApp (ctx, path) {
-      const session = ctx.remote && ctx.remote.session
-      if (!session || typeof session.openWorkspacePath !== 'function') {
-        console.warn(LOG, '宿主缺少 remote.session.openWorkspacePath，已跳过接管')
-        return false
+      let pending
+      if (desktopFiles !== null && typeof desktopFiles.open === 'function') {
+        pending = desktopFiles.open({ path })
+      } else {
+        const session = ctx.remote && ctx.remote.session
+        if (!session || typeof session.openWorkspacePath !== 'function') {
+          console.warn(LOG, '宿主缺少 remote.desktopFiles.open 与 remote.session.openWorkspacePath，已跳过接管')
+          return false
+        }
+        pending = session.openWorkspacePath({ path })
       }
-      session.openWorkspacePath({ path }).then((result) => {
+      Promise.resolve(pending).then((result) => {
         if (!(result && (result.opened === true || result.ok === true))) {
           console.warn(LOG, '宿主没有受理原生打开：', path, result)
         }
@@ -1171,6 +1505,15 @@ window.__ModuleLoader__.load({
         console.warn(LOG, t('localeFallback'))
       }
 
+      // 原生打开：0.3.0 用 remote.desktopFiles；旧宿主没有该命名空间，回调不执行，走旧通道兜底
+      desktopFiles = null
+      if (typeof ctx.inject === 'function') {
+        ctx.inject(['remote', 'remote.desktopFiles'], (child) => {
+          desktopFiles = child.remote.desktopFiles
+          return () => { desktopFiles = null }
+        })
+      }
+
       // 轮询：只在前台刷新，页面隐藏时停手
       ctx.effect(() => {
         refresh()
@@ -1230,6 +1573,16 @@ window.__ModuleLoader__.load({
           },
         })
       }, 'dsh-comfort-workspace-pin')
+
+      // 侧栏悬停挂起：鼠标在列表区时不自动排序（可在设置页关闭）
+      ctx.effect(() => {
+        const controller = installWorkspaceHoverHold()
+        workspaceHoverHold = controller
+        return () => {
+          controller.dispose()
+          if (workspaceHoverHold === controller) workspaceHoverHold = null
+        }
+      }, 'dsh-comfort-workspace-hover-hold')
 
       // 菜单图标：两个 key 注册到 contextMenu.icon
       if (ctx.slots && typeof ctx.slots.inject === 'function') {

@@ -24,6 +24,7 @@ import { createWorkspacePins } from './src/workspace-pins.js'
 import { restoreTurn } from './src/restore.js'
 import { createRoutes } from './src/routes.js'
 import { createTurnChanges } from './src/turn-changes.js'
+import { createInterruptContinue } from './src/interrupt-continue.js'
 
 /** Loader identity for this plugin entry. 与 patch 行 id 一致。 */
 export const name = 'dsh-comfort'
@@ -46,10 +47,25 @@ export function apply (ctx, config) {
     return () => {}
   }, 'dsh-comfort-settings')
 
-  /** 设置页展示用：每个功能此刻是否生效 + 存储路径。 */
+  /**
+   * 中断继续：回合因可重试错误结束时自动补发 continue。
+   * 设置从本插件设置现读，改设置后无需重启；agent 走可选服务。
+   */
+  const interruptContinue = createInterruptContinue({
+    getAgents: () => (typeof ctx.get === 'function' ? ctx.get('agents') : undefined),
+    getSettings: () => settings,
+    log,
+  })
+  ctx.effect(() => {
+    interruptContinue.wire(ctx)
+    return () => interruptContinue.close()
+  }, 'dsh-comfort-interrupt-continue')
+
+  /** 设置页展示用：每个功能此刻是否生效 + 存储路径 + 续跑计数。 */
   const summary = () => ({
     features: featureState(settings),
     settingsPath: settingsPath(),
+    continue: interruptContinue.state(),
   })
 
   /** 撤回能力：agents / sessions / sessionQuery / attachments 都按可选服务读取。 */
@@ -90,6 +106,8 @@ export function apply (ctx, config) {
   const workspaceOrder = createWorkspaceOrder({
     getRegistry: () => (typeof ctx.get === 'function' ? ctx.get('workspaceRegistry') : undefined),
     isEnabled: () => settings.autoOrderWorkspaces !== false,
+    isTurnEndOnly: () => settings.autoOrderTurnEndOnly === true,
+    isPauseOnHover: () => settings.autoOrderPauseOnHover !== false,
     getPinned: () => pins.list(),
     log,
   })
@@ -111,17 +129,20 @@ export function apply (ctx, config) {
           persist: (next) => saveSettings(log, next),
           summary,
           rewind,
-          changes: (sessionId, seq) => turnChanges.list(sessionId, seq),
+          changes: (sessionId, seq, turn) => turnChanges.list(sessionId, seq, turn),
           restoreTurn: (sessionId, turn) => restoreTurn({ archive, sessionId, turn, log }),
           pins,
+          workspaceHold: (held, ttlMs) => workspaceOrder.setHeld(held, ttlMs),
           // 置顶是显式动作：即使自动排序关闭，也要立即把它移到最前
           reorder: () => workspaceOrder.reorderNow(true),
           log,
         })
         /**
-         * 连接准入：七条路由统一先过宿主 `connection.requestRejection`。
-         * 返回值 401（未认证）/ 403（不可信来源）时拒绝；undefined 放行。
-         * 服务缺失（旧宿主、非 Web 形态）时放行——否则设置页与撤回入口会整体消失。
+         * 连接准入（0.3.0 实测）：路由注册时显式声明 `auth: 'required'`，宿主 WebServer
+         * 按默认/声明策略经 Connection 的 `webserver/authorize` 做来源校验与凭证校验，
+         * 拒绝发生在进入 handler 之前（401 / 403 / 503）。
+         * 当前宿主已移除 `connection.requestRejection`；下面的复查只在旧宿主仍提供该方法时兜底，
+         * 不存在时直接放行，不能把它当成 0.3.0 的准入门（真正的门是路由的 auth 声明）。
          * 每次请求现读服务，不缓存实例：服务可能晚于本插件挂载。
          */
         const rejectUnadmitted = (req, res) => {
@@ -159,7 +180,7 @@ export function apply (ctx, config) {
         }
         const disposers = routes.map((route) => {
           try {
-            return wctx.webServer.register({ ...route, handler: guard(route.handler) })
+            return wctx.webServer.register({ ...route, auth: 'required', handler: guard(route.handler) })
           } catch (error) {
             // 单条路由注册失败不该连累其他路由
             log.warn(`route register failed: ${route.path}: ${error instanceof Error ? error.message : String(error)}`)

@@ -13,6 +13,7 @@
  */
 
 import assert from 'node:assert/strict'
+import vm from 'node:vm'
 import { mkdtempSync, readFileSync, rmSync, existsSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -50,6 +51,8 @@ check('exports 暴露 client 入口', () => assert.equal(pkg.exports['./client']
 check('dsh.bundle.patch 指向同目录 patch', () => assert.equal(pkg.dsh.bundle.patch, './cordis.patch.yml'))
 check('client inject 含 session controller', () =>
   assert.ok(pkg.dsh.client.inject.includes('@deepseek-ai/dsh-api-session-controller')))
+check('client inject 含 workspace-files（desktopFiles）', () =>
+  assert.ok(pkg.dsh.client.inject.includes('@deepseek-ai/dsh-api-workspace-files')))
 check('client inject 含 locale 包', () =>
   assert.ok(pkg.dsh.client.inject.includes('@deepseek-ai/dsh-client-locale')))
 check('files 白名单含运行所需文件', () => {
@@ -69,7 +72,7 @@ check('入口使用 ctx.effect 注册生命周期', () => assert.ok(entry.includ
 
 // ── 3. 设置白名单 ─────────────────────────────────────────────────────────
 const { sanitize, resolveOptions, settingsPath, loadSettings } = await import(pathToFileURL(join(ROOT, 'src', 'settings.js')).href)
-const { FEATURES, DEFAULTS, VERSION, NUMBER_LIMITS } = await import(pathToFileURL(join(ROOT, 'src', 'constants.js')).href)
+const { FEATURES, DEFAULTS, VERSION, NUMBER_LIMITS, STRING_LIMITS } = await import(pathToFileURL(join(ROOT, 'src', 'constants.js')).href)
 
 check('VERSION 与 package.json 一致', () => assert.equal(VERSION, pkg.version))
 check('整数默认值都有范围', () => {
@@ -100,6 +103,15 @@ check('默认值键集齐全', () =>
     rewindRestoreFiles: false,
     rewindMaxFileMB: 16,
     autoOrderWorkspaces: true,
+    autoOrderTurnEndOnly: false,
+    autoOrderPauseOnHover: true,
+    continueEnabled: true,
+    continueMaxRetries: 20,
+    continueFilterMode: 'whitelist',
+    continueWhitelist: 'TIMEOUT, RATE_LIMIT, SERVER, TRANSPORT, EMPTY_RESPONSE, STREAM_CLOSED',
+    continueBlacklist: 'QUOTA, ACCOUNT_QUOTA, UNKNOWN, PI_AI_ERROR',
+    continueMaxTokens: true,
+    continueMessage: 'continue',
   }))
 check('sanitize 接受已知布尔键', () => {
   const allOff = {
@@ -114,6 +126,15 @@ check('sanitize 接受已知布尔键', () => {
     rewindRestoreFiles: true,
     rewindMaxFileMB: 32,
     autoOrderWorkspaces: false,
+    autoOrderTurnEndOnly: true,
+    autoOrderPauseOnHover: false,
+    continueEnabled: false,
+    continueMaxRetries: 40,
+    continueFilterMode: 'blacklist',
+    continueWhitelist: 'custom_code',
+    continueBlacklist: 'quota',
+    continueMaxTokens: false,
+    continueMessage: 'keep going',
   }
   const next = sanitize(allOff, DEFAULTS)
   assert.deepEqual(next, allOff)
@@ -168,7 +189,12 @@ let applyError = null
 try { apply(ctx, undefined) } catch (error) { applyError = error }
 check('apply 在 mock ctx 下不抛错', () => assert.equal(applyError, null))
 
-check('注册了八条路由', () => assert.equal(registered.length, 8))
+check('注册了九条路由', () => assert.equal(registered.length, 9))
+check('路由显式声明 auth required', () => {
+  for (const route of registered) {
+    assert.equal(route.auth, 'required', `route ${route.path} 缺 auth: required`)
+  }
+})
 check('路由路径符合前缀约定', () => {
   assert.deepEqual(registered.map((r) => r.path).sort(), [
     '/api/dsh-comfort/changes',
@@ -178,12 +204,13 @@ check('路由路径符合前缀约定', () => {
     '/api/dsh-comfort/rewind/file',
     '/api/dsh-comfort/set',
     '/api/dsh-comfort/state',
+    '/api/dsh-comfort/workspace/hold',
     '/api/dsh-comfort/workspace/pin',
   ])
 })
 
 // ── 历史改动摘要（宿主侧持久化）────────────────────────────────────────
-const { createTurnChanges } = await import(pathToFileURL(join(ROOT, 'src', 'turn-changes.js')).href)
+const { createTurnChanges, changesPath } = await import(pathToFileURL(join(ROOT, 'src', 'turn-changes.js')).href)
 let changeHandler = null
 const turnChanges = createTurnChanges({ log: { warn: () => {}, info: () => {} } })
 turnChanges.wire({
@@ -193,8 +220,12 @@ turnChanges.wire({
         summary: () => ({
           turn: 2,
           cwd: '/w',
-          files: [{ path: '/w/a.js', display: 'a.js', added: 3, deleted: 1 }],
-          total: 1,
+          files: [
+            { path: '/w/a.js', display: 'a.js', added: 3, deleted: 1 },
+            { path: '/w/b.bin', display: 'b.bin', added: 0, deleted: 0, binary: true },
+            { path: '/w/c.bin', display: 'c.bin', added: 0, deleted: 0, oversized: true },
+          ],
+          total: 3,
           added: 3,
           deleted: 1,
         }),
@@ -205,10 +236,63 @@ changeHandler({ id: 'session-turn-changes' }, { type: 'workspace/changes', seq: 
 await new Promise((resolve) => setTimeout(resolve, 30))
 const storedChange = turnChanges.list('session-turn-changes', 42)
 check('历史改动摘要可读回', () => {
-  assert.ok(storedChange && storedChange.files.length === 1 && storedChange.files[0].display === 'a.js', JSON.stringify(storedChange))
+  assert.ok(storedChange && storedChange.files.length === 3 && storedChange.files[0].display === 'a.js', JSON.stringify(storedChange))
+  assert.equal(storedChange.files[1].binary, true, '二进制标志应保留')
+  assert.equal(storedChange.files[2].oversized, true, '超大文件标志应保留')
 })
 check('未知轮次返回 null', () => assert.equal(turnChanges.list('session-turn-changes', 99), null))
+changeHandler({ id: 'session-turn-changes' }, { type: 'workspace/changes', seq: 45, data: { turn: 2 } })
+await new Promise((resolve) => setTimeout(resolve, 30))
+check('历史改动摘要按 turn 取该轮最新一条', () => {
+  assert.equal(turnChanges.list('session-turn-changes', undefined, 2)?.seq, 45)
+  assert.equal(turnChanges.list('session-turn-changes', 42)?.seq, 42, '只给 seq 时仍精确匹配')
+})
 turnChanges.close()
+
+// 损坏记录容错：非数组的会话值、null/非对象/缺整数 seq 的元素在加载时丢弃
+writeFileSync(changesPath(), JSON.stringify({
+  version: 1,
+  sessions: {
+    broken: 'oops',
+    mixed: [
+      null,
+      42,
+      { seq: 1, turn: 1, cwd: '', files: [], total: 0, added: 0, deleted: 0, at: 1 },
+      { seq: 'x' },
+      {
+        seq: 2,
+        turn: 1,
+        cwd: '',
+        files: [
+          null,
+          { path: '/w/x.js', display: 'x.js', added: 1, deleted: 2 },
+          { path: '' },
+          { path: '/w/y.bin', binary: 'yes', oversized: true },
+          { path: '/w/z.bin', binary: true },
+        ],
+        total: 3,
+        added: 1,
+        deleted: 2,
+        at: 2,
+      },
+      { seq: 3, turn: 1, cwd: '', files: 'not-array' },
+    ],
+  },
+}), 'utf8')
+const recoveredChanges = createTurnChanges({ log: { warn: () => {}, info: () => {} } })
+check('损坏的历史改动记录被清洗', () => {
+  assert.equal(recoveredChanges.list('broken', 2), null)
+  assert.equal(recoveredChanges.list('mixed', 1)?.seq, 1)
+  assert.equal(recoveredChanges.list('mixed', 99), null)
+  const recovered = recoveredChanges.list('mixed', 2)
+  assert.equal(recovered.files.length, 3, '坏文件项应被过滤')
+  assert.equal(recovered.files[0].path, '/w/x.js')
+  assert.equal(recovered.files[1].binary, undefined, '非布尔 binary 应丢弃')
+  assert.equal(recovered.files[1].oversized, true)
+  assert.equal(recovered.files[2].binary, true)
+  assert.equal(recoveredChanges.list('mixed', 3), null, 'files 非数组的条目应丢弃')
+})
+recoveredChanges.close()
 
 function makeRes () {
   return {
@@ -255,8 +339,61 @@ check('GET state 带功能生效状态', () =>
     rewind: true,
     'rewind-restore': false,
     'workspace-order': true,
+    'interrupt-continue': true,
   }))
 check('GET state 带置顶列表', () => assert.deepEqual(stateRes.json.pinnedWorkspaces, []))
+check('GET state 带中断继续状态', () => {
+  const cont = stateRes.json.continue
+  assert.equal(cont.enabled, true)
+  assert.equal(cont.retryCount, 0)
+  assert.equal(cont.maxRetries, 20)
+  assert.equal(cont.last, null)
+})
+check('GET state 返回名单模式与默认名单', () => {
+  assert.equal(stateRes.json.settings.continueFilterMode, 'whitelist')
+  assert.equal(stateRes.json.settings.continueWhitelist, DEFAULTS.continueWhitelist)
+  assert.equal(stateRes.json.settings.continueBlacklist, DEFAULTS.continueBlacklist)
+})
+
+// /changes 路由：无记录 404、缺 sessionId 400；有记录时响应字段完整（独立 routes 实例喂数据）
+const changesMissing = await call('/api/dsh-comfort/changes', 'GET', undefined, 'sessionId=session-unknown&seq=1')
+check('GET changes 无记录返回 404', () => assert.equal(changesMissing.status, 404))
+const changesNoSession = await call('/api/dsh-comfort/changes', 'GET', undefined, 'seq=1')
+check('GET changes 缺 sessionId 返回 400', () => assert.equal(changesNoSession.status, 400))
+{
+  const { createRoutes } = await import(pathToFileURL(join(ROOT, 'src', 'routes.js')).href)
+  const entry = { seq: 7, turn: 2, cwd: '/w', files: [{ path: '/w/a.js', display: 'a.js', added: 3, deleted: 1 }], total: 1, added: 3, deleted: 1 }
+  const routes = createRoutes({
+    getSettings: () => DEFAULTS,
+    setSettings: () => {},
+    persist: () => true,
+    summary: () => ({}),
+    changes: (sessionId, seq, turn) => (sessionId === 'sess-1' && (seq === 7 || turn === 2) ? entry : null),
+    log: { info: () => {}, warn: () => {} },
+  })
+  const route = routes.find((item) => item.path === '/api/dsh-comfort/changes')
+  const res = makeRes()
+  await route.handler({ method: 'GET', url: '/api/dsh-comfort/changes?sessionId=sess-1&seq=7' }, res)
+  check('GET changes 有记录返回完整字段', () => {
+    assert.equal(res.status, 200)
+    const json = JSON.parse(res.body)
+    assert.equal(json.ok, true)
+    assert.equal(json.seq, 7)
+    assert.equal(json.turn, 2)
+    assert.deepEqual(json.files, entry.files)
+  })
+  const resTurn = makeRes()
+  await route.handler({ method: 'GET', url: '/api/dsh-comfort/changes?sessionId=sess-1&turn=2' }, resTurn)
+  check('GET changes 支持按 turn 查询并回传 seq', () => {
+    assert.equal(resTurn.status, 200)
+    const json = JSON.parse(resTurn.body)
+    assert.equal(json.seq, 7)
+    assert.equal(json.turn, 2)
+  })
+  const resBad = makeRes()
+  await route.handler({ method: 'GET', url: '/api/dsh-comfort/changes?sessionId=sess-1' }, resBad)
+  check('GET changes 缺 seq 与 turn 返回 400', () => assert.equal(resBad.status, 400))
+}
 check('响应带 no-store', () => assert.equal(stateRes.headers['cache-control'], 'no-store'))
 
 const offRes = await call('/api/dsh-comfort/set', 'POST', JSON.stringify({ openNative: false }))
@@ -268,10 +405,29 @@ check('POST set 后功能状态变化', () =>
     rewind: true,
     'rewind-restore': false,
     'workspace-order': true,
+    'interrupt-continue': true,
   }))
 check('POST set 已落盘', () => {
   const onDisk = JSON.parse(readFileSync(settingsPath(), 'utf8'))
   assert.equal(onDisk.openNative, false)
+})
+
+const listRes = await call('/api/dsh-comfort/set', 'POST', JSON.stringify({
+  continueFilterMode: 'blacklist',
+  continueWhitelist: 'TIMEOUT, QUOTA',
+  continueBlacklist: 'QUOTA, CUSTOM',
+}))
+check('POST set 支持名单模式与白/黑名单', () => {
+  assert.equal(listRes.status, 200)
+  assert.equal(listRes.json.changed, true)
+  assert.equal(listRes.json.settings.continueFilterMode, 'blacklist')
+  assert.equal(listRes.json.settings.continueWhitelist, 'TIMEOUT, QUOTA')
+  assert.equal(listRes.json.settings.continueBlacklist, 'QUOTA, CUSTOM')
+})
+const badModeRes = await call('/api/dsh-comfort/set', 'POST', JSON.stringify({ continueFilterMode: 'bogus' }))
+check('POST set 拒绝非法名单模式', () => {
+  assert.equal(badModeRes.json.changed, false)
+  assert.equal(badModeRes.json.settings.continueFilterMode, 'blacklist')
 })
 
 const unknownRes = await call('/api/dsh-comfort/set', 'POST', JSON.stringify({ evil: true }))
@@ -289,6 +445,7 @@ check('总开关关闭时功能全部停用', () =>
     rewind: false,
     'rewind-restore': false,
     'workspace-order': false,
+    'interrupt-continue': false,
   }))
 
 const badMaster = await call('/api/dsh-comfort/set', 'POST', JSON.stringify({ enabled: 'nope' }))
@@ -391,6 +548,18 @@ check('workspace/pin 置顶后返回列表', () => {
 
 const unpinOk = await call('/api/dsh-comfort/workspace/pin', 'POST', JSON.stringify({ workspaceId: 'w-1', pinned: false }))
 check('workspace/pin 取消置顶', () => assert.deepEqual(unpinOk.json.pinnedWorkspaces, []))
+const holdBad = await call('/api/dsh-comfort/workspace/hold', 'POST', JSON.stringify({}))
+check('workspace/hold 缺 held 返回 400', () => assert.equal(holdBad.status, 400))
+const holdOn = await call('/api/dsh-comfort/workspace/hold', 'POST', JSON.stringify({ held: true, ttlMs: 5000 }))
+check('workspace/hold 接受 held', () => {
+  assert.equal(holdOn.status, 200)
+  assert.equal(holdOn.json.held, true)
+})
+const holdOff = await call('/api/dsh-comfort/workspace/hold', 'POST', JSON.stringify({ held: false }))
+check('workspace/hold 释放挂起', () => {
+  assert.equal(holdOff.status, 200)
+  assert.equal(holdOff.json.held, false)
+})
 
 // 恢复可读的默认值，避免后续断言受上一次 set 影响
 await call('/api/dsh-comfort/set', 'POST', JSON.stringify(DEFAULTS))
@@ -413,9 +582,45 @@ check('旧设置结构迁移到新键集', () => {
   assert.equal('contextMenuOpen' in onDisk, false)
 })
 
+check('旧 continueErrorCodes 合并进白名单并删除旧键', () => {
+  writeFileSync(settingsPath(), JSON.stringify({
+    continueEnabled: true,
+    continueErrorCodes: 'custom_code, QUOTA',
+  }))
+  const loaded = loadSettings({ warn: () => {} }, DEFAULTS)
+  assert.equal(loaded.continueFilterMode, 'whitelist')
+  assert.equal(loaded.continueWhitelist.includes('TIMEOUT'), true)
+  assert.equal(loaded.continueWhitelist.includes('custom_code'), true)
+  assert.equal(loaded.continueWhitelist.includes('QUOTA'), true)
+  assert.equal(loaded.continueBlacklist, DEFAULTS.continueBlacklist)
+  assert.equal('continueErrorCodes' in loaded, false)
+  const onDisk = JSON.parse(readFileSync(settingsPath(), 'utf8'))
+  assert.equal('continueErrorCodes' in onDisk, false)
+  assert.equal(onDisk.continueFilterMode, 'whitelist')
+  assert.equal(onDisk.continueWhitelist.includes('custom_code'), true)
+})
+
+check('旧 continueErrorCodes 很长时合并结果不超上限且不回退默认丢旧码', () => {
+  const legacy = Array.from({ length: 60 }, (_, i) => `legacy_${i}_` + 'x'.repeat(55)).join(', ')
+  writeFileSync(settingsPath(), JSON.stringify({
+    continueEnabled: true,
+    continueErrorCodes: legacy,
+  }))
+  const loaded = loadSettings({ warn: () => {} }, DEFAULTS)
+  assert.ok(loaded.continueWhitelist.length <= STRING_LIMITS.continueWhitelist, '合并后白名单超长')
+  assert.ok(loaded.continueWhitelist.includes('TIMEOUT'), '默认白名单被整份丢弃')
+  assert.ok(loaded.continueWhitelist.includes('legacy_0_'), '首条旧错误码被整份丢弃')
+  assert.ok(!loaded.continueWhitelist.includes('legacy_59_'), '超限项不应塞入')
+  assert.equal('continueErrorCodes' in loaded, false)
+})
+
 // ── 5. 客户端静态 ─────────────────────────────────────────────────────────
 check('客户端模块 id 等于包名', () => assert.ok(src.includes(`id: '${pkg.name}'`)))
 check('客户端声明 API 前缀', () => assert.ok(src.includes("const API = '/api/dsh-comfort'")))
+check('客户端设置写入串行化（防失焦保存与模式切换并发覆盖）', () => {
+  assert.ok(src.includes('let saveQueue = Promise.resolve()'), '缺少设置写入队列')
+  assert.ok(src.includes('const result = saveQueue.then(run, run)'), 'save 未串行排队')
+})
 check('客户端接入 locale 字典', () => assert.ok(src.includes('locale.register')))
 check('slot 注册带 locale 命名空间', () => assert.ok(src.includes('locale: NS')))
 check('注册设置页导航图标', () => assert.ok(src.includes("'settings.section.icon'")))
@@ -505,9 +710,27 @@ check('查找 chunk 总是加载且 deps 收敛', () => {
   assert.ok(chunk.includes("if (typeof deps.featureOn === 'function') featureOn = deps.featureOn"), 'chunk 未接收 featureOn')
 })
 check('客户端初始设置键集完整', () => {
-  for (const key of ['findList', 'findListLimit', 'findContextChars', 'rewindConfirm', 'rewindMaxFileMB', 'autoOrderWorkspaces']) {
+  for (const key of [
+    'findList', 'findListLimit', 'findContextChars', 'rewindConfirm', 'rewindMaxFileMB',
+    'autoOrderWorkspaces', 'autoOrderTurnEndOnly', 'autoOrderPauseOnHover',
+    'continueFilterMode', 'continueWhitelist', 'continueBlacklist',
+  ]) {
     assert.ok(src.includes(`        ${key}:`), `初始 settings 缺 ${key}`)
   }
+})
+check('客户端名单默认值与 DEFAULTS 一致', () => {
+  assert.ok(src.includes(`continueFilterMode: '${DEFAULTS.continueFilterMode}'`), '客户端默认名单模式与 DEFAULTS 不一致')
+  assert.ok(src.includes(`continueWhitelist: '${DEFAULTS.continueWhitelist}'`), '客户端默认白名单与 DEFAULTS 不一致')
+  assert.ok(src.includes(`continueBlacklist: '${DEFAULTS.continueBlacklist}'`), '客户端默认黑名单与 DEFAULTS 不一致')
+})
+check('工作区排序支持悬停挂起与回合结束模式', () => {
+  assert.ok(src.includes('installWorkspaceHoverHold'), '缺少侧栏悬停控制器')
+  assert.ok(src.includes('data-sidebar-list-area'), '缺少侧栏列表锚点')
+  assert.ok(src.includes('/workspace/hold'), '缺少悬停挂起路由调用')
+  assert.ok(src.includes('autoOrderPauseOnHover'), '缺少悬停暂停设置键')
+  assert.ok(src.includes('autoOrderTurnEndOnly'), '缺少回合结束设置键')
+  assert.ok(src.includes('feature.workspaceOrder.pauseOnHover'), '缺少悬停暂停文案')
+  assert.ok(src.includes('feature.workspaceOrder.turnEndOnly'), '缺少回合结束文案')
 })
 check('置顶标记卸载后不再插回', () => {
   assert.ok(src.includes('let pinsAlive = false'), '缺少置顶标记存活标志')
@@ -528,6 +751,21 @@ check('历史改动 chunk 声明正确', () => {
   assert.ok(chunk.includes("'conversation.chat.turnTail'"), '缺少 turnTail 槽位')
   assert.ok(chunk.includes('/api/dsh-comfort/changes'), '缺少插件改动列表路由')
   assert.ok(chunk.includes('/api/changes.summary'), '缺少宿主摘要探测')
+  assert.ok(chunk.includes('TurnChangesTailWithSession'), '缺少 useSession 分流组件')
+  assert.ok(chunk.includes('deliverables'), '未读取 TurnLocation deliverables 的 changes seq')
+  assert.ok(chunk.includes('changeSeqOf'), '缺少 changeSeq 解析')
+  assert.ok(chunk.includes('const target = absolutePath(cwd, filePath)'), '历史改动卡未按记录 cwd 还原绝对路径')
+  assert.ok(chunk.includes('hostHasSummary(sessionId, changeSeq)'), '未用本轮 changes seq 探测宿主摘要')
+  assert.ok(chunk.includes('if (entry !== null) cache.set(key, entry)'), '失败响应不应写入缓存')
+  assert.ok(chunk.includes('turnNumber'), 'data-turn 应只取数字')
+  assert.ok(chunk.includes('dcc-header'), '缺少原生卡片头部结构')
+  assert.ok(chunk.includes('dcc-tile'), '缺少原生卡片图标块')
+  assert.ok(chunk.includes('COLLAPSED_ROWS = 4'), '折叠行数与原生不一致')
+  assert.ok(chunk.includes('turnChanges.all'), '缺少“全部 N 个文件”折叠按钮文案')
+  assert.ok(chunk.includes("'data-changed-files': ''"), '缺少改动卡 DOM 契约（右键打开依赖）')
+  assert.ok(chunk.includes('dsh-comfort-changes-style'), '缺少原生样式注入')
+  assert.ok(chunk.includes("translate('turnChanges.binary')"), '缺少二进制文件文案')
+  assert.ok(chunk.includes("translate('turnChanges.oversized')"), '缺少超大文件文案')
 })
 check('撤回 chunk 声明正确', () => {
   assert.ok(existsSync(join(ROOT, 'client.rewind.js')), '缺少 client.rewind.js')
@@ -563,6 +801,19 @@ check('撤回 chunk 声明正确', () => {
   assert.ok(chunk.includes('rewind.confirmHint'), '缺少撤回范围提示')
   assert.ok(chunk.includes('reference.className'), '未对齐宿主按钮样式')
   assert.ok(chunk.includes('requestSession'), '缺少会话切换保护')
+  assert.ok(chunk.includes('messageIdToSeq.has(messageId)'), 'user-actions 按钮未按候选可用性过滤')
+  assert.ok(chunk.includes('notifyCandidatesChanged'), '缺少候选刷新通知')
+  assert.ok(chunk.includes('slotDeclared'), '缺少槽位已声明标志（双按钮根因）')
+  assert.ok(chunk.includes('slotHandlesSeq'), '缺少槽位接管判定')
+  assert.ok(chunk.includes('if (slotHandlesSeq(turnSeq)) return false'), 'DOM 注入未按槽位互斥')
+  assert.ok(chunk.includes('if (slotHandlesSeq(seq)) return'), '无回合号配对未按槽位互斥')
+  assert.ok(chunk.includes('data-comfort-rewind-dom'), '缺少 DOM 注入专属标记')
+})
+check('卡片右键打开走 desktopFiles 且保留旧宿主回退', () => {
+  assert.ok(src.includes('remote.desktopFiles'), '缺少 remote.desktopFiles 注入')
+  assert.ok(src.includes('desktopFiles.open({ path })'), '缺少 desktopFiles.open 调用')
+  assert.ok(src.includes('session.openWorkspacePath({ path })'), '缺少旧宿主回退通道')
+  assert.ok(src.includes("ctx.inject(['remote', 'remote.desktopFiles']"), '未做可选注入（旧宿主仍要能激活）')
 })
 check('主模块用 require.async 加载 chunk', () =>
   assert.ok(src.includes("require.async('./client.find.js')")))
@@ -604,8 +855,25 @@ check('撤回二次确认受设置控制', () => {
 check('数值配置范围与设置页一致', () => {
   assert.deepEqual(NUMBER_LIMITS.findListLimit, { min: 20, max: 500 })
   assert.deepEqual(NUMBER_LIMITS.findContextChars, { min: 20, max: 200 })
+  assert.deepEqual(NUMBER_LIMITS.continueMaxRetries, { min: 1, max: 100 })
   assert.ok(src.includes('20, 500, DEFAULT_FIND_LIST_LIMIT'), '条数滑条范围与宿主不一致')
   assert.ok(src.includes('20, 200, DEFAULT_FIND_CONTEXT_CHARS'), '上下文滑条范围与宿主不一致')
+  assert.ok(src.includes('1, 100, 20'), '中断继续滑条范围与宿主不一致')
+})
+check('设置页提供中断继续卡片', () => {
+  assert.ok(src.includes("featureCard('interrupt-continue'"), '缺少中断继续卡片')
+  assert.ok(src.includes('h(ChipGroup'), '缺少白名单/黑名单模式切换')
+  assert.ok(src.includes('continueFilterMode'), '缺少名单模式设置键')
+  assert.ok(src.includes('continueWhitelist'), '缺少白名单输入')
+  assert.ok(src.includes('continueBlacklist'), '缺少黑名单输入')
+  assert.ok(src.includes('maxLength: MAX_CONTINUE_LIST_CHARS'), '名单输入缺长度上限')
+  assert.ok(src.includes('continueMaxTokens'), '缺少截断续跑开关')
+  assert.ok(src.includes('feature.continue.last'), '缺少最近一次续跑显示')
+})
+check('客户端文件均可编译', () => {
+  for (const file of ['client.js', 'client.find.js', 'client.rewind.js', 'client.turn-changes.js']) {
+    assert.doesNotThrow(() => new vm.Script(read(file), { filename: file }), `${file} 语法错误`)
+  }
 })
 check('文件回读路由带同源校验', () => {
   const routes = read('src/routes.js')

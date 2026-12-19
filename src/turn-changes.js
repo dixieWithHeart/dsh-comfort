@@ -32,6 +32,50 @@ function emptyData () {
   return { version: 1, sessions: {} }
 }
 
+/**
+ * 清洗磁盘上的 sessions：损坏的顶层值、非数组的值、非对象或没有整数 seq 的条目都丢弃。
+ * 这样后续 list / trimToBudget 不会在坏数据上抛错——定时器回调里的未捕获异常会崩宿主进程。
+ */
+function sanitizeFile (file) {
+  if (!file || typeof file !== 'object' || Array.isArray(file)) return null
+  if (typeof file.path !== 'string' || file.path === '') return null
+  return {
+    path: file.path,
+    display: typeof file.display === 'string' && file.display !== '' ? file.display : file.path,
+    added: Number.isInteger(file.added) ? file.added : 0,
+    deleted: Number.isInteger(file.deleted) ? file.deleted : 0,
+    ...(file.binary === true ? { binary: true } : {}),
+    ...(file.oversized === true ? { oversized: true } : {}),
+  }
+}
+
+function sanitizeEntry (item) {
+  if (!item || typeof item !== 'object' || Array.isArray(item) || !Number.isInteger(item.seq)) return null
+  if (!Array.isArray(item.files)) return null
+  const files = item.files.map(sanitizeFile).filter(Boolean)
+  return {
+    seq: item.seq,
+    turn: Number.isInteger(item.turn) ? item.turn : 0,
+    cwd: typeof item.cwd === 'string' ? item.cwd : '',
+    files,
+    total: Number.isInteger(item.total) ? item.total : files.length,
+    added: Number.isInteger(item.added) ? item.added : 0,
+    deleted: Number.isInteger(item.deleted) ? item.deleted : 0,
+    at: typeof item.at === 'number' && Number.isFinite(item.at) ? item.at : 0,
+  }
+}
+
+function sanitizeSessions (raw) {
+  const out = {}
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out
+  for (const [sessionId, list] of Object.entries(raw)) {
+    if (typeof sessionId !== 'string' || sessionId === '' || !Array.isArray(list)) continue
+    const entries = list.map(sanitizeEntry).filter(Boolean)
+    if (entries.length > 0) out[sessionId] = entries.slice(-MAX_TURNS_PER_SESSION)
+  }
+  return out
+}
+
 function load () {
   try {
     const file = changesPath()
@@ -40,7 +84,7 @@ function load () {
     if (!parsed || typeof parsed !== 'object' || typeof parsed.sessions !== 'object' || parsed.sessions === null) {
       return emptyData()
     }
-    return { version: 1, sessions: parsed.sessions }
+    return { version: 1, sessions: sanitizeSessions(parsed.sessions) }
   } catch {
     return emptyData()
   }
@@ -84,7 +128,11 @@ export function createTurnChanges ({ log }) {
     if (saveTimer !== null) return
     saveTimer = setTimeout(() => {
       saveTimer = null
-      trimToBudget()
+      try {
+        trimToBudget()
+      } catch (error) {
+        warn('turn-changes trim failed', error)
+      }
       saveNow()
     }, SAVE_DEBOUNCE_MS)
     // 插件卸载 / 进程退出时不阻止事件循环
@@ -129,11 +177,26 @@ export function createTurnChanges ({ log }) {
     scheduleSave()
   }
 
-  /** 读取一轮的文件列表；没有记录时返回 null。 */
-  function list (sessionId, seq) {
+  /**
+   * 读取一轮的文件列表；没有记录时返回 null。
+   * 给了 turn 时取该轮最新一条（seq 最大）——0.3.0 的 turnTail 只给回合号；
+   * 只给 seq 时仍按 workspace/changes 事件 seq 精确匹配。
+   * @param {string} sessionId
+   * @param {number} [seq]
+   * @param {number} [turn]
+   */
+  function list (sessionId, seq, turn) {
     const entries = data.sessions[sessionId]
     if (!Array.isArray(entries)) return null
-    return entries.find((item) => item.seq === seq) ?? null
+    if (Number.isInteger(turn)) {
+      let latest = null
+      for (const item of entries) {
+        if (item.turn === turn && (latest === null || item.seq > latest.seq)) latest = item
+      }
+      if (latest !== null) return latest
+    }
+    if (Number.isInteger(seq)) return entries.find((item) => item.seq === seq) ?? null
+    return null
   }
 
   /** 监听 `workspace/changes`，抓取宿主摘要并落盘。 */
@@ -152,22 +215,19 @@ export function createTurnChanges ({ log }) {
         if (typeof sessionId !== 'string' || sessionId === '' || !Number.isInteger(seq) || !Number.isInteger(turn)) return
         // recorder 先 append 再 records.set：延后一个 tick 才能取到摘要
         setTimeout(() => {
+          // 插件已卸载（close）时不再记录，也不排保存
+          if (disposed) return
           try {
             const summary = summaryOf(sessionId, seq)
-            if (!summary || !Array.isArray(summary.files) || summary.files.length === 0) return
+            if (!summary || !Array.isArray(summary.files)) return
+            const files = summary.files.map(sanitizeFile).filter(Boolean)
+            if (files.length === 0) return
             record(sessionId, {
               seq,
               turn,
               cwd: typeof summary.cwd === 'string' ? summary.cwd : '',
-              files: summary.files
-                .filter((file) => file && typeof file.path === 'string' && file.path !== '')
-                .map((file) => ({
-                  path: file.path,
-                  display: typeof file.display === 'string' && file.display !== '' ? file.display : file.path,
-                  added: Number.isInteger(file.added) ? file.added : 0,
-                  deleted: Number.isInteger(file.deleted) ? file.deleted : 0,
-                })),
-              total: Number.isInteger(summary.total) ? summary.total : summary.files.length,
+              files,
+              total: Number.isInteger(summary.total) ? summary.total : files.length,
               added: Number.isInteger(summary.added) ? summary.added : 0,
               deleted: Number.isInteger(summary.deleted) ? summary.deleted : 0,
               at: Date.now(),

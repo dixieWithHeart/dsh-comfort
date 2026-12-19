@@ -4,6 +4,8 @@
 // 由主模块 `require.async('./client.rewind.js')` 加载。结构：
 //   · 在 `conversation.chat.turnTail` 挂一个渲染 null 的桥，拿 sessionId
 //     （该槽是 session 作用域且 props 带 sessionId；header.utilities 不带）；
+//   · 0.3.0 起在 `conversation.chat.user-actions` 槽提供官方动作位 ↶（按 messageId，
+//     候选里能查到才显示）；旧宿主没有该槽时仍走 DOM 注入；
 //   · MutationObserver 给每个用户消息行插入 ↶（幂等，带 data-comfort-rewind-btn）；
 //   · 点击调 `POST /rewind`，成功后回填输入框、隐藏被撤回的回合。
 //
@@ -15,11 +17,13 @@ window.__ModuleLoader__.load({
   chunk: 'client.rewind.js',
   factory: (require) => {
     const React = require('react')
-    const { useEffect, useRef } = React
+    const { useEffect, useRef, useState } = React
 
     const LOG = '[dsh-comfort:rewind]'
     const API = '/api/dsh-comfort'
     const BTN_ATTR = 'data-comfort-rewind-btn'
+    /** DOM 注入路径创建的按钮专属标记：槽位按钮是 React 节点，不能被 removeButtons 直接摘除。 */
+    const DOM_BTN_ATTR = 'data-comfort-rewind-dom'
     const HIDDEN_ATTR = 'data-comfort-rewind-hidden'
     const STYLE_ID = 'dsh-comfort-rewind-style'
     const PERSISTENT_CLASS = 'dsh-comfort-rewind-persistent'
@@ -51,8 +55,23 @@ window.__ModuleLoader__.load({
     let sessionId = null
     let turnToSeq = new Map()
     let seqToTurn = new Map()
+    /**
+     * 0.3.0+ 宿主声明了 conversation.chat.user-actions 槽：标准用户消息行的 ↶ 由槽位独占；
+     * 旧宿主没有该槽时保持 false，继续走 DOM 注入。
+     */
+    let slotDeclared = false
     /** 0.3.0 的 user-actions 槽按 messageId 定位；旧宿主没有该字段，映射保持为空。 */
     let messageIdToSeq = new Map()
+    /**
+     * 候选刷新后的订阅者：user-actions 槽的按钮只在候选里能查到该消息时显示
+     *（宿主对每条持久用户消息都挂槽，而候选只含可撤回的消息）。
+     */
+    const candidateListeners = new Set()
+    function notifyCandidatesChanged () {
+      for (const listener of candidateListeners) {
+        try { listener() } catch { /* 单个订阅者失败不影响其他 */ }
+      }
+    }
     /** 回答提问的消息：callId → seq，按钮挂在提问卡片的回答气泡上。 */
     let callToSeq = new Map()
     /** 属于回答提问的 seq；这些消息自己的用户行是空占位，不往那里注入。 */
@@ -155,9 +174,21 @@ window.__ModuleLoader__.load({
     }
 
     function removeButtons () {
-      for (const btn of document.querySelectorAll(`[${BTN_ATTR}]`)) btn.remove()
+      for (const btn of document.querySelectorAll(`[${DOM_BTN_ATTR}]`)) btn.remove()
       for (const host of document.querySelectorAll('[data-comfort-rewind-host]')) host.remove()
       for (const el of document.querySelectorAll(`.${PERSISTENT_CLASS}`)) el.classList.remove(PERSISTENT_CLASS)
+    }
+
+    /**
+     * 该 seq 是否由 0.3.0 的 user-actions 槽位接管：槽已声明，且候选带了 messageId
+     * （槽位按 messageId 渲染）。由槽位接管的消息跳过 DOM 注入，同一行只留一枚 ↶。
+     */
+    function slotHandlesSeq (seq) {
+      if (!slotDeclared) return false
+      for (const mapped of messageIdToSeq.values()) {
+        if (mapped === seq) return true
+      }
+      return false
     }
 
     /**
@@ -231,6 +262,7 @@ window.__ModuleLoader__.load({
         replySeqs = nextReplies
         // 新候选已就位：之前为这些 turn 记的重试次数作废
         candidateRefreshTries.clear()
+        notifyCandidatesChanged()
         scheduleInject()
       } catch (error) {
         console.warn(LOG, '读取撤回候选失败：', error)
@@ -747,6 +779,7 @@ window.__ModuleLoader__.load({
       const btn = document.createElement('button')
       btn.type = 'button'
       btn.setAttribute(BTN_ATTR, '')
+      btn.setAttribute(DOM_BTN_ATTR, '')
       btn.innerHTML = ICON
       btn.title = translate('rewind.action')
       btn.setAttribute('aria-label', translate('rewind.action'))
@@ -903,6 +936,8 @@ window.__ModuleLoader__.load({
     /** 在一条用户行上放撤回按钮；已存在时返回 false。 */
     function injectIntoRow (row, turnSeq, turn) {
       if (row.querySelector(`[${BTN_ATTR}]`) !== null) return false
+      // 0.3.0 槽位已接管这条消息（按 messageId 渲染）：不再插第二枚
+      if (slotHandlesSeq(turnSeq)) return false
       const btn = createButton(turnSeq, turn)
       // 官方动作行：`[data-clock]` 是稳定标记，按钮追加进去才与复制图标同一行
       const actions = row.querySelector(CLOCK)
@@ -950,6 +985,7 @@ window.__ModuleLoader__.load({
       if (fresh.length !== 1) return
       const { turn, seq } = fresh[0]
       if (replySeqs.has(seq)) return
+      if (slotHandlesSeq(seq)) return
       if (injectIntoRow(rows[0], seq, turn)) {
         // 明确告知目标：这枚按钮撤的是最新一条，不是“这一行对应的旧消息”
         const btn = rows[0].querySelector(`[${BTN_ATTR}]`)
@@ -976,6 +1012,7 @@ window.__ModuleLoader__.load({
           }, 1500)
         }
         removeButtons()
+        notifyCandidatesChanged()
         return
       }
       const targets = roots === undefined ? [undefined] : roots
@@ -1055,6 +1092,7 @@ window.__ModuleLoader__.load({
             candidateRefreshTimer = null
           }
           removeButtons()
+          notifyCandidatesChanged()
           if (sessionId !== null) {
             void refreshCandidates()
             void refreshCuts()
@@ -1100,20 +1138,30 @@ window.__ModuleLoader__.load({
 
       /**
        * 0.3.0 的 `conversation.chat.user-actions` 槽：用户消息行内的官方动作位。
-       * 旧宿主没有该槽，DOM 注入仍照常工作；新宿主下两者都带 BTN_ATTR，
-       * 行内已有的按钮会让注入跳过，因此不会出现两枚 ↶。
+       * 槽声明后由它独占标准用户消息的按钮（slotHandlesSeq 让 DOM 注入跳过）；
+       * 旧宿主没有该槽，槽位回调不执行，DOM 注入照常兜底。
        */
       const SlotAction = (props) => {
         const ref = useRef(null)
+        const [, setTick] = useState(0)
         const messageId = typeof props.messageId === 'string' && props.messageId !== '' ? props.messageId : null
+        const label = translate('rewind.action')
+        /** 候选里能查到才渲染：宿主对每条持久用户消息都挂槽，而候选只有可撤回的消息。 */
+        const available = featureOn('rewind') && messageId !== null && messageIdToSeq.has(messageId)
+        useEffect(() => {
+          if (messageId === null) return undefined
+          const listener = () => setTick((n) => n + 1)
+          candidateListeners.add(listener)
+          return () => { candidateListeners.delete(listener) }
+        }, [messageId])
         useEffect(() => {
           const btn = ref.current
-          if (btn === null || messageId === null) return undefined
+          if (!available || btn === null || messageId === null) return undefined
           btn.setAttribute(BTN_ATTR, '')
           btn.setAttribute('data-comfort-rewind-plain', '')
           btn.innerHTML = ICON
-          btn.title = translate('rewind.action')
-          btn.setAttribute('aria-label', translate('rewind.action'))
+          btn.title = label
+          btn.setAttribute('aria-label', label)
           const pseudo = () => ({ preventDefault () {}, stopPropagation () {}, currentTarget: btn })
           const handler = (event) => {
             const seq = messageIdToSeq.get(messageId)
@@ -1121,7 +1169,7 @@ window.__ModuleLoader__.load({
               void onButtonClick(event, { seq, turn: seqToTurn.get(seq) })
               return
             }
-            // 候选尚未拉到（组件可能先于候选渲染）：拉一次再试，避免按钮看着有、点了没反应
+            // 候选刷新期间映射可能被换掉：拉一次再试
             void refreshCandidates().then(() => {
               const next = messageIdToSeq.get(messageId)
               if (Number.isInteger(next)) void onButtonClick(pseudo(), { seq: next, turn: seqToTurn.get(next) })
@@ -1133,14 +1181,35 @@ window.__ModuleLoader__.load({
             btn.removeEventListener('click', handler)
             if (btn._confirmTimer) { clearTimeout(btn._confirmTimer); btn._confirmTimer = null }
           }
-        }, [messageId])
+        }, [messageId, available, label])
+        if (!available) return null
         return React.createElement('button', { ref, type: 'button' })
       }
 
-      const disposeSlotAction = ctx.slots.inject('conversation.chat.user-actions', () => ctx.slots.register(
-        { name: 'conversation.chat.user-actions', id: 'dsh-comfort-rewind', order: 90, locale: NS, label: () => translate('rewind.action') },
-        SlotAction,
-      ))
+      const disposeSlotAction = ctx.slots.inject('conversation.chat.user-actions', () => {
+        // 槽位接管前可能已插过 DOM 按钮：先清掉，避免遗留双按钮
+        removeButtons()
+        let disposeRegister
+        try {
+          disposeRegister = ctx.slots.register(
+            { name: 'conversation.chat.user-actions', id: 'dsh-comfort-rewind', order: 90, locale: NS, label: () => translate('rewind.action') },
+            SlotAction,
+          )
+        } catch (error) {
+          // 槽位注册失败时保持 slotDeclared=false，继续走 DOM 注入兜底
+          slotDeclared = false
+          console.warn(LOG, 'user-actions 槽注册失败，改用 DOM 注入：', error)
+          scheduleInject()
+          return () => {}
+        }
+        slotDeclared = true
+        return () => {
+          slotDeclared = false
+          try { disposeRegister() } catch { /* 已卸载 */ }
+          // 槽位声明消失（宿主卸载 / 重载）：回到 DOM 注入
+          scheduleInject()
+        }
+      })
 
       const disposeBridge = ctx.slots.inject('conversation.chat.turnTail', () => ctx.slots.register(
         { name: 'conversation.chat.turnTail', id: 'dsh-comfort-rewind-bridge', order: 90, locale: NS, label: () => translate('rewind.nav') },

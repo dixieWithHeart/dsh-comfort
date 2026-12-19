@@ -1,6 +1,6 @@
 # dsh-comfort · 多功能质量改善
 
-把日常操作里最费手的事收进一个插件：**右键交付卡片或改动卡用系统默认程序打开**、**Ctrl+F 会话内查找**、**每条用户消息旁 ↶ 撤回**。左键保留宿主自己的预览与审阅。
+把日常操作里最费手的事收进一个插件：**右键交付卡片或改动卡用系统默认程序打开**、**Ctrl+F 会话内查找**、**每条用户消息旁 ↶ 撤回**、**工作区自动排序**、**历史轮改动文件**、**回合中断后自动继续**。左键保留宿主自己的预览与审阅。
 
 每个功能一张卡片、各自独立开关；关掉总开关只停动作，设置页仍可打开。
 
@@ -27,13 +27,38 @@ dsh plugin --profile desktop add dsh-comfort
 | 会话内查找 | 开 | Ctrl+F 打开查找条，只搜当前会话消息流；带结果列表（角色 / 回合 / 上下文）、角色过滤、正则、大小写与全词开关；Enter 或 ↑↓ 跳转；命中在折叠块里会自动展开 |
 | 会话撤回 | 开 | 每条用户消息右侧 ↶（复制按钮右边）：默认**点两次确认**后撤回该消息及其后的上下文（可在设置页关掉确认），原文回到输入框，被撤回的回合在界面上隐藏 |
 | 撤回时恢复文件 | 关 | 只恢复该回合改过的文本文件；二进制与 shell 直写不覆盖。默认关，误恢复会覆盖你后来的修改 |
-| 工作区自动排序 | 开 | 按最近一次对话时间排列左侧工作区；宿主 `workspaces.insertBefore` 持久化，刷新与重启保持 |
+| 工作区自动排序 | 开 | 按最近一次对话时间排列左侧工作区；宿主 `workspaces.insertBefore` 持久化，刷新与重启保持。鼠标停在侧栏列表上时暂停（可关）；可切换为只在回合结束时排序 |
 | 工作区不自动排序 | — | 项目右键菜单“不自动排序”：该项目固定在最前并停止参与按时间的排序；再点“恢复自动排序”放回自动排序 |
 | 历史轮改动文件 | 开 | 宿主摘要只在内存；DSH 重启或会话重开后，旧轮次的改动卡仍能列出文件名与增删行数，点击打开 |
+| 中断继续 | 开 | 回合因临时故障（超时 / 限流 / 服务器错误 / 网络错误 / 空响应 / 流提前结束）中断后自动补发 `continue`；默认白名单，可切黑名单；余额或配额不足等终态默认不续跑；同一会话连续失败上限默认 20 次，成功或手动发消息后重置 |
+
+### 中断继续
+
+回合因可重试错误结束时，插件等一会儿向该会话补发一条 `continue`，让长任务在临时故障后自己接着跑。错误识别直接使用 DSH 的 `LlmFailure.code`（含 `cause` 链）与 `turn/end` 的 `reason`，不靠解析错误文案；常见错误在设置页提示与“最近一次续跑”里显示 DSH 同款中文标签（如 `超时（TIMEOUT）`、`请求限流（RATE_LIMIT）`）。
+
+DSH 自带的 `dsh-llm-retry` 已在回合内重试 `EMPTY_RESPONSE`、`INVALID_TOOL_ARGUMENTS`、`RATE_LIMIT`、`SERVER`、`TIMEOUT`、`TRANSPORT`（默认最多 5 次）；本插件是这些重试耗尽、回合真正结束后的回合级兜底。
+
+| 情形 | 行为 |
+| --- | --- |
+| 名单模式 | 默认 `whitelist`（白名单）：只续跑名单里命中的错误；设置页可切 `blacklist`（黑名单） |
+| 默认白名单 | `TIMEOUT` 超时、`RATE_LIMIT` 请求限流、`SERVER` 服务器错误、`TRANSPORT` 网络错误、`EMPTY_RESPONSE` 空响应、`STREAM_CLOSED` 流提前结束 |
+| 余额 / 配额不足 | `QUOTA` 配额已用尽、`ACCOUNT_QUOTA` 账户余额或配额不足属于终态错误，默认不续跑；可在白名单模式手动加入，或在黑名单模式从默认黑名单移除 |
+| 黑名单模式 | 名单外且不属于“永不续跑”的错误都续跑；默认黑名单 `QUOTA, ACCOUNT_QUOTA, UNKNOWN, PI_AI_ERROR` |
+| 永不续跑 | 鉴权、凭据、配置、上下文、请求无效、中止等不可恢复错误在两种模式下都跳过，例如 `AUTH`、`INVALID_CREDENTIAL`、`MISSING_CREDENTIAL`、`CONTEXT_WINDOW_EXCEEDED`、`INVALID_REQUEST`、`ABORTED`；名单与 DSH 0.3.0-rc.4 的 `LLM_FAILURE_CODES` 对齐（除可重试 / 可配置码外的 42 个码） |
+| 名单匹配 | 逗号或换行分隔，最多 50 项、每项 100 字符；先按错误 `code`（含 `cause` 链）不区分大小写精确匹配，再对整棵错误对象的文本做包含匹配 |
+| 输出截断 | `continueMaxTokens`（默认开）；`max-tokens` 回合也续跑，关掉后按正常完成处理 |
+| 延迟 | 慢速指数退避：`RATE_LIMIT`、`QUOTA`、`ACCOUNT_QUOTA`、`TIMEOUT`、`SERVER`、`TRANSPORT`、`STREAM_CLOSED`，2s → 4s → 8s → 16s → 30s 封顶，另加 0–20% 抖动；`EMPTY_RESPONSE`、`max-tokens` 与其他错误 1–2 秒 |
+| 计数 | 每个会话独立；成功回合重置该会话，用户手动发消息重置全部会话并取消待发 continue |
+| 上限 | 连续失败达到 `continueMaxRetries`（默认 20，1–100）后停止，等下一回合成功或用户消息重置 |
+| 发送前复查 | 延迟窗口内关掉开关则取消发送并回退计数；找不到 agent 或 `followup` 抛错也回退计数 |
+
+注入消息带随机 `id`、`role: 'user'` 与 `source.kind: 'plugin:dsh-comfort'`，满足 v4 会话加载校验；同一条消息也用来与用户手动消息区分。设置页“中断继续”卡片显示当前名单模式（白名单 / 黑名单切换）、当前模式名单文本框、当前最高连续失败计数与最近一次续跑（时间、第几次、结果与中文错误标签，只存内存）。
+
+逻辑移植自 [dsh-auto-continue](https://github.com/spix18/dsh-auto-continue) 0.4.7（MIT）。旧插件 `dsh-auto-continue` 需禁用或卸载，否则两个插件会在同一回合各发一条 `continue`。
 
 ### 历史轮改动文件
 
-宿主的改动摘要只存在内存：会话关闭或 DSH 重启后，旧轮次的 `/api/changes.summary` 返回 404，改动卡就空了。插件在每轮 `workspace/changes` 后抓一份文件列表，存到 `~/.dsh/dsh-comfort-changes.json`；历史轮在宿主卡片缺失时补一份简表。宿主卡片能显示时不重复渲染。简表只列文件名与增删行数，没有 diff。
+宿主的改动摘要只存在内存：会话关闭或 DSH 重启后，旧轮次的 `/api/changes.summary` 返回 404，改动卡就空了。插件在每轮 `workspace/changes` 后抓一份文件列表，存到 `~/.dsh/dsh-comfort-changes.json`；历史轮在宿主卡片缺失时补一份简表，外观与宿主原生改动卡一致（头部图标 + “已编辑 N 个文件” + 增删统计、前 4 行折叠、“全部 N 个文件 / 收起”按钮），单文件轮用单文件布局。宿主卡片能显示时不重复渲染。简表只列文件名与增删行数，没有 diff，也没有 hover 差异预览；点击文件打开侧边栏文件预览，右键用默认应用打开。
 
 ### 工作区不自动排序
 
@@ -102,6 +127,15 @@ dsh plugin --profile desktop add dsh-comfort
 | `rewindRestoreFiles` | `false` | 撤回时恢复该回合改过的文本文件（撤回卡片内的子开关） |
 | `rewindMaxFileMB` | `16` | 文件附件回填的单个文件上限（1–256 MB，设置页滑条）。超限的文件不读取、不回填 |
 | `autoOrderWorkspaces` | `true` | 工作区按最近互动自动排序；开启期间手动拖拽顺序会被覆盖 |
+| `autoOrderPauseOnHover` | `true` | 鼠标位于左侧工作区 / 会话列表时暂停排序；移开后 2 秒再排 |
+| `autoOrderTurnEndOnly` | `false` | 只在回合结束时触发排序；关闭时用户消息与回合结束都会触发（用户消息始终更新排序权重） |
+| `continueEnabled` | `true` | 中断继续：回合因可重试错误中断后自动补发 `continue` |
+| `continueMaxRetries` | `20` | 同一会话连续失败上限（1–100），达到后停止续跑 |
+| `continueFilterMode` | `whitelist` | 名单模式：`whitelist` 只续跑白名单命中；`blacklist` 续跑黑名单之外且非永不续跑的错误 |
+| `continueWhitelist` | `TIMEOUT, RATE_LIMIT, SERVER, TRANSPORT, EMPTY_RESPONSE, STREAM_CLOSED` | 白名单（逗号或换行分隔，≤2000 字符）；留空不续跑任何错误 |
+| `continueBlacklist` | `QUOTA, ACCOUNT_QUOTA, UNKNOWN, PI_AI_ERROR` | 黑名单（仅 `blacklist` 模式生效，逗号或换行分隔，≤2000 字符） |
+| `continueMaxTokens` | `true` | 输出被长度上限截断（`max-tokens`）时也续跑 |
+| `continueMessage` | `continue` | 续跑发送的文本；只作 patch 覆盖，不在设置页显示 |
 
 存储位置：`~/.dsh/dsh-comfort.json`。`cordis.patch.yml` 的 `config` 是启动默认值，设置页写入的文件优先。
 
@@ -109,16 +143,17 @@ dsh plugin --profile desktop add dsh-comfort
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | `/api/dsh-comfort/state` | `{ ok, version, settings, features, settingsPath }` |
-| POST | `/api/dsh-comfort/set` | 只接受已知布尔键；未知键与错类型被忽略 |
+| GET | `/api/dsh-comfort/state` | `{ ok, version, settings, features, settingsPath, pinnedWorkspaces, continue }` |
+| POST | `/api/dsh-comfort/set` | 只接受已知设置键（布尔 / 范围整数 / 限长字符串）；未知键与错类型被忽略 |
 | POST | `/api/dsh-comfort/rewind` | `{ sessionId, seq }`；成功返回 `prompt` 与 `hiddenTurns`，失败带 `reason`（`not-live` / `turn-not-stopped` / `marker-rejected`） |
-| GET | `/api/dsh-comfort/rewind/candidates?sessionId=` | 可撤回的用户消息（含 `turn` 与 `seq`） |
+| GET | `/api/dsh-comfort/rewind/candidates?sessionId=` | 可撤回的用户消息（含 `turn`、`seq` 与 `messageId`） |
 | GET | `/api/dsh-comfort/rewind/cuts?sessionId=` | 已撤回的回合与起始 seq |
 | GET | `/api/dsh-comfort/rewind/file?sessionId=&seq=&index=` | 读回该消息引用的文件附件（base64）；只接受该消息自身的附件 |
 | POST | `/api/dsh-comfort/workspace/pin` | `{ workspaceId, pinned }`；置顶或取消置顶工作区，并立即重排 |
-| GET | `/api/dsh-comfort/changes?sessionId=&seq=` | 历史轮改动文件列表（插件持久化）；没有记录时 404 + `not-found` |
+| POST | `/api/dsh-comfort/workspace/hold` | `{ held, ttlMs? }`；侧栏悬停期间挂起自动排序，`held:false` 解除 |
+| GET | `/api/dsh-comfort/changes?sessionId=&seq=&turn=` | 历史轮改动文件列表（插件持久化）；`seq` 为 `workspace/changes` 事件 seq，`turn` 为回合号（按 turn 取该轮最新一条，返回带 `seq`）；两者至少给一个；没有记录时 404 + `not-found` |
 
-八条路由都带 `cache-control: no-store`，未捕获异常统一转 500。入口的 `guard` 先调用宿主 `connection.requestRejection` 做连接准入：401（未认证）与 403（不可信来源）直接拒绝，服务缺失的旧宿主放行。`rewind/file` 只读该 `sessionId + seq` 消息里第 `index` 个文件附件，不接受任意 attachment id。
+九条路由都带 `cache-control: no-store`，未捕获异常统一转 500。路由注册时显式声明 `auth: 'required'`，由宿主 WebServer 经 Connection 的 `webserver/authorize` 做来源与凭证准入（401 / 403 / 503 在进入 handler 之前拒绝）；入口 `guard` 只在旧宿主仍提供 `connection.requestRejection` 时兜底复查。`rewind/file` 只读该 `sessionId + seq` 消息里第 `index` 个文件附件，不接受任意 attachment id。
 
 ## 测试
 
@@ -127,6 +162,7 @@ node tools/smoke-test.mjs                                  # 结构契约与路�
 node tools/test-rewind.mjs                                 # surface 计划与撤回执行
 node tools/test-archive.mjs                                # 文件归档与恢复
 node tools/test-workspace-order.mjs                        # 工作区排序与执行器
+node tools/test-interrupt-continue.mjs                     # 中断继续：错误判定、计数、重置与消息契约
 node ../../tools/test-client-render.mjs client.js          # 组件真渲染
 node ../../tools/test-locale.mjs client.js                 # 中英字典一致
 node ../../tools/check-plugin-contract.mjs                 # 插件契约
@@ -136,10 +172,10 @@ smoke-test 使用独立的临时 `DSH_HOME`，不会读写用户真实设置。
 
 ## 已知限制
 
-- 历史轮改动卡只列文件名与增删行数，没有 diff；宿主摘要可用时由宿主卡片显示，插件不重复渲染。
+- 历史轮改动卡复刻宿主原生外观（头部、前 4 行折叠、全部文件按钮），但只列文件名与增删行数，没有 diff / hover 差异预览；点击打开侧边栏预览，右键用默认应用打开。宿主摘要可用时由宿主卡片显示，插件不重复渲染。
 - `present` 卡片只接管**卡片本体**的右键；卡片右下角的动作按钮放行，左键完全走宿主的侧栏预览。
 - 改动卡只接管**文件行与单文件标题**的右键。多文件时卡片标题是“打开审阅”入口，没有单个路径，不接管。
-- 两处左键行为都不变：交付卡片进侧栏预览，改动卡打开 diff 审阅。
+- 左键：交付卡片进侧栏预览；宿主自己的改动卡打开 diff 审阅；插件补显的历史轮改动卡打开侧边栏文件预览（无 diff）。
 - 识别依赖三处 DOM 特征：`[data-presented-file]`、`button[class*="cardPreview"]`、`[data-changed-files]` + `aria-describedby`。`cardPreview` 有退路（退回“第一个 title 是绝对路径的按钮”），另外两处没有——DSH 大版本改结构时可能失效。
 - 改动卡路径来自隐藏的 `<span>`（宿主为无障碍关联而写），若宿主改成别的地方，右键会安静失效（不接管、不报错）。
 - 查找只搜**当前已挂载到 DOM** 的文本：被虚拟化或分页掉的历史不计，滚动加载后需重新输入一次。
@@ -153,6 +189,8 @@ smoke-test 使用独立的临时 `DSH_HOME`，不会读写用户真实设置。
 - 结果列表默认 100 条（可调 20–500）；更多时只提示剩余数量，用 ↑↓ 继续翻。列表是搜索快照，不随流式输出实时追加。
 - 每条结果的上下文只取命中所在文本节点两侧（默认各 50 字，可调 20–200）；越过加粗、链接、代码等元素边界的内容不进入摘要。
 - 文件最终由系统扩展名关联决定；打开成 WPS 还是 Office 与插件无关。
+- 桌面端打开：DSH 0.3.0+ 走宿主 `remote.desktopFiles.open({ path })`；旧宿主退回 `session.openWorkspacePath`。
+- 会话撤回：DSH 0.3.0+ 走 `conversation.chat.user-actions` 槽位按钮；旧宿主由 DOM 注入兜底，同一条消息只显示一枚 ↶。
 - 撤回需要会话**在线**（`sessions` 服务）；`agents` 只在需要取消正在生成的回合时使用，空闲会话没有 agent 也能撤回。DSH 重启后旧会话不在线，不能再撤回；已撤回的隐藏记录仍从日志重算。
 - 撤回会在日志里追加一条 marker，**不删除事件**；被撤回的内容仍能在轨迹里查到。
 - 撤回正在生成的回合会先取消它，最多等 20 秒；超时返回 `turn-not-stopped`，日志不改。**撤回旧消息也会中断当前正在生成的回合**（surface 不能在流式中裁剪）。
@@ -166,6 +204,8 @@ smoke-test 使用独立的临时 `DSH_HOME`，不会读写用户真实设置。
 - 文件附件超过“单个文件上限”（默认 16 MB，可在设置页调）时跳过回填，输入框上方提示“已跳过 N 个过大的文件”；图片不受该上限约束，按宿主图片限制处理。
 - 撤回失败会在输入框上方显示原因：会话已关闭、回合 20 秒内没停下、宿主拒绝撤回标记；未知原因显示原始错误。
 - 工作区排序的“互动时间”取自运行期的 `user/message` / `turn/end`；DSH 重启后，在这些工作区产生新事件之前按工作区的最后变更时间兜底，顺序可能与重启前略有不同。
+- 悬停暂停靠客户端监听 `[data-sidebar-list-area]`，并每 5 秒续一次 15 秒 TTL；页面崩溃或直接关闭后，最多 15 秒自动恢复排序。
+- “只在回合结束时排序”开启后，用户消息仍会更新排序权重，只是不单独触发重排；关闭时两种事件都触发。
 - 开启自动排序时，手动拖拽的顺序会在下一次互动后被覆盖；需要固定顺序时关闭该开关，已排好的顺序会保留。
 - 工作区自动排序只调整**项目（工作区块）**的顺序，不改项目内的会话顺序。项目内会话由宿主负责：视图菜单选“最新”按会话更新时间排，选“手动”按你拖拽的顺序；插件不写会话级顺序。
 - “不自动排序”只作用于项目：被标记的项目固定在最前，不参与按时间的排序，组内按标记先后排列；取消后回到按最近互动排序的位置。它不阻止拖拽——自动排序开着时，拖走会在下一次互动后回到最前；关着时不会自动回位。入口在项目标题的右键菜单里，不在设置页。
@@ -174,7 +214,14 @@ smoke-test 使用独立的临时 `DSH_HOME`，不会读写用户真实设置。
 - 归档上限：单文件 2 MiB、每回合 200 文件、保留 100 回合；超出后只记原因，不存内容。
 - 关闭“会话撤回”后再打开，需要刷新页面才会加载撤回 chunk；查找不受此限（查找 chunk 总是加载，关着时只是不接管按键）。
 - 浏览器端界面无法脚本断言，装完需刷新页面目视确认。
+- 中断继续要求会话仍有在线 agent；DSH 重启后的旧会话不续跑。
+- 重试计数只存在内存，DSH 重启后归零。
+- `aborted` 会重置该会话计数并取消待发；未命中白名单、命中黑名单或属于永不续跑的错误不续跑，计数保持。
+- 最近一次续跑记录只存在内存，DSH 重启后清空。
+- 与旧 `dsh-auto-continue` 同时启用会重复发送 continue，只保留一边。
 
 ## License
 
 MIT
+
+“中断继续”的检测与续跑逻辑移植自 dsh-auto-continue（MIT，Copyright (c) 2026 dsh-auto-continue-429 contributors），见 `src/interrupt-continue.js`。

@@ -14,16 +14,24 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-import { SETTINGS_FILENAME, DEFAULTS, NUMBER_LIMITS } from './constants.js'
+import { SETTINGS_FILENAME, DEFAULTS, NUMBER_LIMITS, STRING_LIMITS, STRING_CHOICES } from './constants.js'
 
 /**
- * 模块加载即校验：每个整数默认值都必须有范围。
- * 缺范围时 sanitize / resolveOptions 会静默跳过该键——不会报错，但永远存不进去，
+ * 模块加载即校验：每个整数 / 字符串默认值都必须有范围或上限。
+ * 缺上限时 sanitize / resolveOptions 会静默跳过该键——不会报错，但永远存不进去，
  * 用户只会看到“改了设置没反应”。所以把它变成启动期错误。
  */
 for (const [key, value] of Object.entries(DEFAULTS)) {
   if (Number.isInteger(value) && NUMBER_LIMITS[key] === undefined) {
     throw new TypeError(`dsh-comfort: ${key} 是整数默认值，但 NUMBER_LIMITS 缺少范围`)
+  }
+  if (typeof value === 'string' && STRING_LIMITS[key] === undefined) {
+    throw new TypeError(`dsh-comfort: ${key} 是字符串默认值，但 STRING_LIMITS 缺少上限`)
+  }
+}
+for (const [key, choices] of Object.entries(STRING_CHOICES)) {
+  if (!Array.isArray(choices) || !choices.includes(DEFAULTS[key])) {
+    throw new TypeError(`dsh-comfort: STRING_CHOICES.${key} 必须包含 DEFAULTS.${key} 的默认值`)
   }
 }
 
@@ -46,6 +54,16 @@ export function sanitize (raw, base) {
       const limits = NUMBER_LIMITS[key]
       if (limits === undefined) continue
       if (Number.isInteger(value) && value >= limits.min && value <= limits.max) o[key] = value
+      continue
+    }
+    if (typeof o[key] === 'string') {
+      const limit = STRING_LIMITS[key]
+      if (limit === undefined) continue
+      if (typeof value === 'string' && value.length <= limit) {
+        const choices = STRING_CHOICES[key]
+        if (choices !== undefined && !choices.includes(value)) continue
+        o[key] = value
+      }
     }
   }
   return o
@@ -55,7 +73,7 @@ export function sanitize (raw, base) {
  * 旧版本键兼容：`contextMenuOpen` 的关闭状态并入 `openNative`。
  * 任一旧入口被用户关过，新的右键开关就保持关闭，避免升级后突然开始接管。
  */
-function migrate (raw) {
+function migrate (raw, defaults) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return raw
   const next = { ...raw }
   if (typeof raw.contextMenuOpen === 'boolean') {
@@ -64,6 +82,32 @@ function migrate (raw) {
   delete next.contextMenuOpen
   delete next.modifierPreview
   delete next.rewindReask
+  // 0.23.0：单一“额外错误码”拆为白名单/黑名单；旧值合并进白名单
+  if (Object.prototype.hasOwnProperty.call(next, 'continueErrorCodes')) {
+    const legacy = typeof raw.continueErrorCodes === 'string' ? raw.continueErrorCodes : ''
+    const extras = legacy.split(/[\n,，]+/).map((code) => code.trim()).filter(Boolean)
+    if (extras.length > 0) {
+      const limit = STRING_LIMITS.continueWhitelist
+      const rawBase = typeof raw.continueWhitelist === 'string' && raw.continueWhitelist.length <= limit
+        ? raw.continueWhitelist
+        : (defaults && typeof defaults.continueWhitelist === 'string' ? defaults.continueWhitelist : DEFAULTS.continueWhitelist)
+      const merged = rawBase.split(/[\n,，]+/).map((code) => code.trim()).filter(Boolean)
+      const seen = new Set(merged.map((code) => code.toLowerCase()))
+      let length = merged.join(', ').length
+      for (const extra of extras) {
+        const key = extra.toLowerCase()
+        if (seen.has(key)) continue
+        const nextLength = length + (merged.length > 0 ? 2 : 0) + extra.length
+        // 合并结果必须仍满足 STRING_LIMITS；超限时 sanitize 会整份丢弃并回退默认值，旧码反而全丢
+        if (nextLength > limit) break
+        merged.push(extra)
+        seen.add(key)
+        length = nextLength
+      }
+      next.continueWhitelist = merged.join(', ')
+    }
+    delete next.continueErrorCodes
+  }
   return next
 }
 
@@ -72,7 +116,7 @@ export function loadSettings (log, defaults) {
     const file = settingsPath()
     if (!fs.existsSync(file)) return { ...defaults }
     const parsed = JSON.parse(fs.readFileSync(file, 'utf8'))
-    const next = sanitize(migrate(parsed), defaults)
+    const next = sanitize(migrate(parsed, defaults), defaults)
     // 旧结构（含已移除的键 / 缺新键）在启动时写回，避免每次靠默认值兜底
     if (JSON.stringify(parsed) !== JSON.stringify(next)) saveSettings(log, next)
     return next
@@ -119,6 +163,19 @@ export function resolveOptions (raw) {
       if (limits === undefined) continue
       if (!Number.isInteger(value) || value < limits.min || value > limits.max) {
         throw new TypeError(`dsh-comfort: config.${key} must be an integer ${limits.min}..${limits.max}`)
+      }
+      out[key] = value
+      continue
+    }
+    if (typeof out[key] === 'string') {
+      const limit = STRING_LIMITS[key]
+      if (limit === undefined) continue
+      if (typeof value !== 'string' || value.length > limit) {
+        throw new TypeError(`dsh-comfort: config.${key} must be a string of at most ${limit} characters`)
+      }
+      const choices = STRING_CHOICES[key]
+      if (choices !== undefined && !choices.includes(value)) {
+        throw new TypeError(`dsh-comfort: config.${key} must be one of ${choices.join(', ')}`)
       }
       out[key] = value
     }

@@ -34,6 +34,7 @@ async function check (name, fn) {
 }
 
 const at = (iso) => Date.parse(iso)
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 await check('workspaceRank 取会话活动与工作区时间的最大值', () => {
   const workspace = { id: 'a', updatedAt: '2026-11-01T00:00:00Z', sessionIds: ['s1', 's2'] }
@@ -182,6 +183,127 @@ await check('insertBefore 抛错时记录并停止', async () => {
   const wrote = await order.reorderNow()
   assert.equal(wrote, false)
   assert.equal(warnings.length, 1)
+})
+
+await check('悬停挂起阻止重排，释放后补排', async () => {
+  const registry = makeRegistry(baseWorkspaces())
+  const order = createWorkspaceOrder({
+    getRegistry: () => registry,
+    isEnabled: () => true,
+    log: { warn: () => {} },
+    debounceMs: 10,
+  })
+  let handler = null
+  order.wire({ on: (name, fn) => { if (name === 'session/event') handler = fn } })
+  await sleep(20)
+  order.setHeld(true)
+  handler({ id: 's2' }, { type: 'turn/end', time: at('2026-11-06T00:00:00Z') })
+  await sleep(30)
+  assert.deepEqual(registry.order, ['b', 'c', 'a'], '挂起期间不应重排')
+  order.setHeld(false)
+  await sleep(30)
+  assert.deepEqual(registry.order, ['c', 'b', 'a'], '释放后应补排')
+})
+
+await check('悬停 TTL 过期后自动补排', async () => {
+  const registry = makeRegistry(baseWorkspaces())
+  const order = createWorkspaceOrder({
+    getRegistry: () => registry,
+    isEnabled: () => true,
+    isPauseOnHover: () => true,
+    log: { warn: () => {} },
+    debounceMs: 10,
+  })
+  let handler = null
+  order.wire({ on: (name, fn) => { if (name === 'session/event') handler = fn } })
+  await sleep(20)
+  order.setHeld(true, 120)
+  handler({ id: 's2' }, { type: 'turn/end', time: at('2026-11-06T00:00:00Z') })
+  await sleep(60)
+  assert.deepEqual(registry.order, ['b', 'c', 'a'], 'TTL 未到不应重排')
+  await sleep(220)
+  assert.deepEqual(registry.order, ['c', 'b', 'a'], 'TTL 过期后应自动补排')
+})
+
+await check('关闭悬停暂停时忽略 hold', async () => {
+  const registry = makeRegistry(baseWorkspaces())
+  const order = createWorkspaceOrder({
+    getRegistry: () => registry,
+    isEnabled: () => true,
+    isPauseOnHover: () => false,
+    log: { warn: () => {} },
+  })
+  assert.equal(order.setHeld(true), false)
+  order.activity.set('s2', at('2026-11-06T00:00:00Z'))
+  assert.equal(await order.reorderNow(), true)
+})
+
+await check('turnEndOnly 开启时只在回合结束触发排序', async () => {
+  const registry = makeRegistry(baseWorkspaces())
+  const order = createWorkspaceOrder({
+    getRegistry: () => registry,
+    isEnabled: () => true,
+    isTurnEndOnly: () => true,
+    log: { warn: () => {} },
+    debounceMs: 10,
+  })
+  let handler = null
+  order.wire({ on: (name, fn) => { if (name === 'session/event') handler = fn } })
+  await sleep(20)
+  handler({ id: 's2' }, { type: 'user/message', time: at('2026-11-06T00:00:00Z') })
+  await sleep(40)
+  assert.deepEqual(registry.order, ['b', 'c', 'a'], '用户消息不应触发排序')
+  handler({ id: 's2' }, { type: 'turn/end', time: at('2026-11-06T00:00:01Z') })
+  await sleep(40)
+  assert.deepEqual(registry.order, ['c', 'b', 'a'], '回合结束应触发排序')
+})
+
+await check('turnEndOnly 关闭时用户消息也触发排序', async () => {
+  const registry = makeRegistry(baseWorkspaces())
+  const order = createWorkspaceOrder({
+    getRegistry: () => registry,
+    isEnabled: () => true,
+    isTurnEndOnly: () => false,
+    log: { warn: () => {} },
+    debounceMs: 10,
+  })
+  let handler = null
+  order.wire({ on: (name, fn) => { if (name === 'session/event') handler = fn } })
+  await sleep(20)
+  handler({ id: 's2' }, { type: 'user/message', time: at('2026-11-06T00:00:00Z') })
+  await sleep(40)
+  assert.deepEqual(registry.order, ['c', 'b', 'a'], '用户消息应触发排序')
+})
+
+await check('turnEndOnly 开启时用户消息仍更新排序权重', async () => {
+  const registry = makeRegistry(baseWorkspaces())
+  const order = createWorkspaceOrder({
+    getRegistry: () => registry,
+    isEnabled: () => true,
+    isTurnEndOnly: () => true,
+    log: { warn: () => {} },
+    debounceMs: 10,
+  })
+  let handler = null
+  order.wire({ on: (name, fn) => { if (name === 'session/event') handler = fn } })
+  await sleep(20)
+  handler({ id: 's2' }, { type: 'user/message', time: at('2026-11-06T00:00:00Z') })
+  assert.equal(await order.reorderNow(), true, '用户消息应更新 activity 权重')
+  assert.deepEqual(registry.order, ['c', 'b', 'a'])
+})
+
+await check('置顶等强制重排不受悬停挂起影响', async () => {
+  const registry = makeRegistry(baseWorkspaces())
+  const order = createWorkspaceOrder({
+    getRegistry: () => registry,
+    isEnabled: () => true,
+    isPauseOnHover: () => true,
+    log: { warn: () => {} },
+  })
+  order.setHeld(true)
+  order.activity.set('s2', at('2026-11-06T00:00:00Z'))
+  assert.equal(await order.reorderNow(true), true)
+  assert.deepEqual(registry.order, ['c', 'b', 'a'])
 })
 
 console.log(`\n${passed}/${passed + failures.length} passed`)

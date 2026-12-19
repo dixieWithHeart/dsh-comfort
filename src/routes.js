@@ -1,7 +1,8 @@
 /**
  * 设置页与撤回、置顶用的 HTTP 路由。
  *
- * 八条：读状态、写设置、执行撤回、候选、已撤回回合、文件附件回读、工作区置顶、历史轮改动列表。
+ * 九条：读状态、写设置、执行撤回、候选、已撤回回合、文件附件回读、工作区置顶、工作区悬停挂起、
+ * 历史轮改动列表。
  * 连接准入由入口的 guard 统一执行（宿主 `connection.requestRejection`）：
  * 401 / 403 直接拒绝，服务缺失时放行。本文件只做参数校验与同源校验；
  * `rewind/file` 与置顶写操作另加同源校验，挡住浏览器里的跨站页面。
@@ -32,13 +33,13 @@ async function readBody (req) {
  * @param {() => object} deps.summary - 功能生效状态与设置路径
  * @param {object} deps.log - 插件 logger
  */
-export function createRoutes ({ getSettings, setSettings, persist, summary, rewind, restoreTurn, pins, reorder, changes, log }) {
+export function createRoutes ({ getSettings, setSettings, persist, summary, rewind, restoreTurn, pins, reorder, workspaceHold, changes, log }) {
   const describe = typeof summary === 'function' ? summary : () => ({})
 
   /** 读 URL 上的 query；原生 URL 解析失败时给空集。 */
   function queryOf (req) {
     try {
-      return new URL(req.url || '/', 'http://127.0.0.1').searchParams
+      return new URL(req.url || '/', 'http://localhost').searchParams
     } catch {
       return new URLSearchParams()
     }
@@ -170,6 +171,43 @@ export function createRoutes ({ getSettings, setSettings, persist, summary, rewi
             reason: 'pin-failed',
             error: error && error.message ? error.message : String(error),
           }))
+        }
+      },
+    },
+    {
+      kind: 'exact',
+      path: '/api/dsh-comfort/workspace/hold',
+      handler: async (req, res) => {
+        if (req.method !== 'POST') { res.writeHead(405); res.end(); return }
+        if (!requireSameOrigin(req, res)) return
+
+        const body = await readBody(req)
+        if (body === null) { res.writeHead(413); res.end(); return }
+        let input
+        try {
+          input = JSON.parse(body || '{}')
+        } catch {
+          res.writeHead(400, JSON_HEADERS)
+          res.end(JSON.stringify({ ok: false, reason: 'bad-json', error: '请求体不是合法 JSON' }))
+          return
+        }
+        if (typeof input?.held !== 'boolean') {
+          res.writeHead(400, JSON_HEADERS)
+          res.end(JSON.stringify({ ok: false, reason: 'bad-request', error: '需要布尔 held' }))
+          return
+        }
+        if (typeof workspaceHold !== 'function') {
+          res.writeHead(503, JSON_HEADERS)
+          res.end(JSON.stringify({ ok: false, reason: 'workspace-order-unavailable', error: '工作区排序能力未就绪' }))
+          return
+        }
+        try {
+          const accepted = workspaceHold(input.held, Number.isInteger(input.ttlMs) ? input.ttlMs : undefined)
+          res.writeHead(200, JSON_HEADERS)
+          res.end(JSON.stringify({ ok: true, held: accepted === true ? input.held : false }))
+        } catch (error) {
+          res.writeHead(500, JSON_HEADERS)
+          res.end(JSON.stringify({ ok: false, reason: 'hold-failed', error: error && error.message ? error.message : String(error) }))
         }
       },
     },
@@ -322,14 +360,21 @@ export function createRoutes ({ getSettings, setSettings, persist, summary, rewi
         if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405); res.end(); return }
         const sessionId = requireSession(req, res)
         if (sessionId === null) return
-        const rawSeq = queryOf(req).get('seq')
+        const params = queryOf(req)
+        const rawSeq = params.get('seq')
+        const rawTurn = params.get('turn')
         const seq = rawSeq === null || rawSeq.trim() === '' ? NaN : Number(rawSeq)
-        if (!Number.isInteger(seq)) {
+        const turn = rawTurn === null || rawTurn.trim() === '' ? NaN : Number(rawTurn)
+        const seqOk = Number.isInteger(seq)
+        const turnOk = Number.isInteger(turn) && turn >= 0
+        if (!seqOk && !turnOk) {
           res.writeHead(400, JSON_HEADERS)
-          res.end(JSON.stringify({ ok: false, reason: 'bad-request', error: '需要整数 seq' }))
+          res.end(JSON.stringify({ ok: false, reason: 'bad-request', error: '需要整数 seq 或 turn' }))
           return
         }
-        const entry = typeof changes === 'function' ? changes(sessionId, seq) : null
+        const entry = typeof changes === 'function'
+          ? changes(sessionId, seqOk ? seq : undefined, turnOk ? turn : undefined)
+          : null
         if (entry === null) {
           res.writeHead(404, JSON_HEADERS)
           res.end(JSON.stringify({ ok: false, reason: 'not-found' }))
@@ -338,6 +383,7 @@ export function createRoutes ({ getSettings, setSettings, persist, summary, rewi
         res.writeHead(200, JSON_HEADERS)
         res.end(JSON.stringify({
           ok: true,
+          ...(Number.isInteger(entry.seq) ? { seq: entry.seq } : {}),
           turn: entry.turn,
           cwd: entry.cwd,
           files: entry.files,
@@ -347,5 +393,6 @@ export function createRoutes ({ getSettings, setSettings, persist, summary, rewi
         }))
       },
     },
+
   ]
 }

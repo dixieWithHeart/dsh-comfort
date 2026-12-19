@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Comfort",
-    "description": "Right-click cards to open files in the system app; Ctrl+F to find in the conversation; message rewind and workspace auto-order."
+    "description": "Right-click cards to open files in the system app; Ctrl+F to find in the conversation; message rewind, workspace auto-order, historical turn changes, and continue-after-interrupt."
   }
 }
