@@ -5,7 +5,7 @@
  * 设置页、路由、客户端开关三处都从这里取，新增功能时先加配置键，再加功能元数据。
  */
 
-export const VERSION = '0.23.1'
+export const VERSION = '0.23.2'
 
 /** 用户设置的落盘文件名（在 $DSH_HOME 下）。 */
 export const SETTINGS_FILENAME = 'dsh-comfort.json'

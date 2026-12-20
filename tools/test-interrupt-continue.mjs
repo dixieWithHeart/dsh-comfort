@@ -7,6 +7,7 @@
  */
 
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
@@ -31,6 +32,7 @@ const {
 const { DEFAULTS, FEATURES, featureState, STRING_LIMITS, NUMBER_LIMITS, STRING_CHOICES, VERSION } =
   await import(pathToFileURL(join(ROOT, 'src', 'constants.js')).href)
 const { sanitize, resolveOptions } = await import(pathToFileURL(join(ROOT, 'src', 'settings.js')).href)
+const PKG = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'))
 
 let passed = 0
 const failures = []
@@ -520,7 +522,7 @@ await check('功能注册表与版本', async () => {
   assert.ok(FEATURES.some((f) => f.id === 'interrupt-continue' && f.settingsKey === 'continueEnabled'))
   assert.equal(featureState({ enabled: true, continueEnabled: true })['interrupt-continue'], true)
   assert.equal(featureState({ enabled: false, continueEnabled: true })['interrupt-continue'], false)
-  assert.equal(VERSION, '0.23.1')
+  assert.equal(VERSION, PKG.version)
 })
 
 if (failures.length > 0) {

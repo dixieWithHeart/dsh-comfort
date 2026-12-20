@@ -730,7 +730,7 @@ window.__ModuleLoader__.load({
     }
 
     // ═══ 4. 样式（只用主题 token，全部带 fallback）══════════════════════
-    // @ui-kit v1.4.4  共享 UI 基座（源：plugins/_shared/ui-kit.js；改源后重新复制本段）
+    // @ui-kit v1.5.0  共享 UI 基座（源：plugins/_shared/ui-kit.js；改源后重新复制本段）
     // ═════════════════════════════ [C] 颜色 token ═════════════════════════
     const C = {
       border: 'var(--dsw-alias-border-subtle, rgba(130,130,140,0.28))',
@@ -746,99 +746,108 @@ window.__ModuleLoader__.load({
       mono: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
     }
 
+    // 用户系统开启“减少动态效果”时，关闭所有过渡；组件样式函数里用 motion(...) 包裹 transition。
+    const REDUCED_MOTION = typeof window !== 'undefined' && typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    const motion = (value) => (REDUCED_MOTION ? 'none' : value)
+
     // ═════════════════════════ [S_BASE] 通用样式 ═════════════════════════
     // 插件用 `{ ...S_BASE, ...特有键 }` 组装自己的 S，特有键不要回填本文件。
     const S_BASE = {
-      card: { border: '1px solid ' + C.border, borderRadius: C.radius, padding: '16px 18px', display: 'grid', gap: '14px', color: C.text },
+      card: { border: '1px solid ' + C.border, borderRadius: C.radius, padding: '14px 16px', display: 'grid', gap: '12px', color: C.text, boxSizing: 'border-box' },
       head: { display: 'flex', alignItems: 'baseline', gap: '8px', flexWrap: 'wrap' },
-      title: { fontSize: '15px', fontWeight: 600, margin: 0 },
-      badge: { fontSize: '12px', color: C.dim, border: '1px solid ' + C.border, borderRadius: '999px', padding: '1px 8px' },
+      title: { fontSize: '14px', fontWeight: 600, margin: 0, letterSpacing: '0.01em' },
+      badge: { fontSize: '12px', color: C.dim, border: '1px solid ' + C.border, borderRadius: '999px', padding: '2px 8px', fontVariantNumeric: 'tabular-nums' },
       status: { marginLeft: 'auto', fontSize: '12px', color: C.dim },
-      desc: { margin: 0, fontSize: '13px', lineHeight: 1.6, color: C.dim },
+      desc: { margin: 0, fontSize: '12.5px', lineHeight: 1.65, color: C.dim },
       /* 行布局自适应：空间不够时控件整体换到下一行，而不是把标题挤成一字一列 */
       row: { display: 'flex', alignItems: 'flex-start', gap: '12px', flexWrap: 'wrap' },
-      rowText: { display: 'grid', gap: '2px', flex: '1 1 200px', minWidth: '180px' },
-      rowTitle: { fontSize: '13px', fontWeight: 550 },
-      rowDesc: { fontSize: '12px', color: C.dim, lineHeight: 1.5 },
+      rowText: { display: 'grid', gap: '3px', flex: '1 1 200px', minWidth: '180px' },
+      rowTitle: { fontSize: '13px', fontWeight: 550, lineHeight: 1.5 },
+      rowDesc: { fontSize: '12px', color: C.dim, lineHeight: 1.55 },
       field: { display: 'grid', gap: '4px' },
       label: { fontSize: '12px', color: C.dim },
-      hint: { fontSize: '12px', color: C.dim, lineHeight: 1.5 },
+      hint: { fontSize: '12px', color: C.dim, lineHeight: 1.55 },
       inline: { display: 'flex', alignItems: 'center', gap: '8px', flex: '0 1 auto', flexWrap: 'wrap', justifyContent: 'flex-end' },
       toggle: (on) => ({
-        width: '38px', height: '22px', borderRadius: '999px', border: '1px solid ' + C.border,
-        background: on ? C.accent : 'rgba(130,130,140,0.25)', position: 'relative', cursor: 'pointer',
-        flex: 'none', marginTop: '2px', transition: 'background 160ms ease',
+        width: '40px', height: '24px', padding: 0, boxSizing: 'border-box', borderRadius: '999px',
+        border: '1px solid ' + (on ? C.accent : C.border),
+        background: on ? C.accent : 'rgba(130,130,140,0.22)', position: 'relative', cursor: 'pointer',
+        flex: 'none', marginTop: '1px', transition: motion('background 160ms ease, border-color 160ms ease'),
       }),
       knob: (on) => ({
-        position: 'absolute', top: '2px', left: on ? '18px' : '2px', width: '16px', height: '16px',
-        borderRadius: '50%', background: '#fff', transition: 'left 160ms ease',
+        position: 'absolute', top: '2px', left: on ? '18px' : '2px', width: '18px', height: '18px',
+        borderRadius: '50%', background: '#fff', transition: motion('left 160ms ease'),
       }),
       chip: (on) => ({
-        padding: '3px 10px', fontSize: '12px', borderRadius: '999px', cursor: 'pointer',
+        padding: '4px 11px', fontSize: '12px', lineHeight: 1.4, borderRadius: '999px', cursor: 'pointer',
         border: '1px solid ' + (on ? C.accent : C.border),
-        background: on ? C.accent : 'transparent',
-        color: on ? '#fff' : C.dim,
+        background: on ? C.surface : 'transparent',
+        color: on ? C.text : C.dim,
+        fontWeight: on ? 600 : 400,
+        boxShadow: on ? 'inset 0 0 0 1px ' + C.accent : 'none',
+        transition: motion('background 120ms ease, border-color 120ms ease, color 120ms ease, box-shadow 120ms ease'),
       }),
-      chips: { display: 'flex', gap: '6px', flexWrap: 'wrap', minWidth: 0 },
-      panel: { background: C.surface, borderRadius: C.radiusSm, padding: '12px 14px', display: 'grid', gap: '10px' },
+      chips: { display: 'flex', gap: '6px', flexWrap: 'wrap', minWidth: 0, alignItems: 'center' },
+      panel: { background: C.surface, border: '1px solid ' + C.border, borderRadius: C.radiusSm, padding: '12px 14px', display: 'grid', gap: '10px' },
       input: {
-        width: '110px', padding: '5px 8px', fontSize: '13px', textAlign: 'right',
-        border: '1px solid ' + C.border, borderRadius: C.radiusSm, background: 'transparent', color: C.text,
+        width: '110px', padding: '6px 8px', fontSize: '13px', textAlign: 'right', boxSizing: 'border-box',
+        border: '1px solid ' + C.border, borderRadius: C.radiusSm, background: C.surface, color: C.text,
       },
       textarea: {
-        fontFamily: C.mono, fontSize: '12.5px', lineHeight: 1.6, padding: '8px 10px',
-        resize: 'vertical', border: '1px solid ' + C.border, borderRadius: '6px',
-        background: 'transparent', color: C.text, minHeight: '56px', width: '100%', boxSizing: 'border-box',
+        fontFamily: C.mono, fontSize: '12.5px', lineHeight: 1.65, padding: '10px 12px',
+        resize: 'vertical', border: '1px solid ' + C.border, borderRadius: C.radiusSm,
+        background: C.surface, color: C.text, minHeight: '56px', width: '100%', boxSizing: 'border-box',
       },
       /* 文本输入：与 textarea 同族的全宽、等宽、左对齐；行内需要伸缩时在使用处加 flex */
       textInput: {
         width: '100%', boxSizing: 'border-box',
-        fontFamily: C.mono, fontSize: '12.5px', lineHeight: 1.6, padding: '7px 9px',
-        border: '1px solid ' + C.border, borderRadius: '6px',
-        background: 'transparent', color: C.text,
+        fontFamily: C.mono, fontSize: '12.5px', lineHeight: 1.6, padding: '8px 10px',
+        border: '1px solid ' + C.border, borderRadius: C.radiusSm,
+        background: C.surface, color: C.text,
       },
       btn: (disabled) => ({
-        padding: '5px 12px', fontSize: '13px', borderRadius: C.radiusSm,
+        padding: '6px 12px', fontSize: '13px', lineHeight: 1.4, borderRadius: C.radiusSm,
         border: '1px solid ' + C.border, background: 'transparent', color: C.text,
         cursor: disabled ? 'default' : 'pointer', opacity: disabled ? 0.5 : 1, flex: 'none',
       }),
-      link: { fontSize: '13px', padding: '5px 12px', borderRadius: C.radiusSm, border: '1px solid ' + C.border, background: 'transparent', color: C.text, cursor: 'pointer' },
+      link: { fontSize: '13px', lineHeight: 1.4, padding: '6px 12px', borderRadius: C.radiusSm, border: '1px solid ' + C.border, background: 'transparent', color: C.text, cursor: 'pointer' },
       line: {
-        fontFamily: C.mono, fontSize: '12.5px', lineHeight: 1.6, wordBreak: 'break-all',
-        background: 'rgba(130,130,140,0.12)', borderRadius: '6px', padding: '8px 10px', color: C.text,
+        fontFamily: C.mono, fontSize: '12.5px', lineHeight: 1.65, wordBreak: 'break-all',
+        background: C.surface, border: '1px solid ' + C.border, borderRadius: C.radiusSm, padding: '9px 11px', color: C.text,
       },
       empty: { fontSize: '12.5px', color: C.dim, fontStyle: 'italic' },
-      msg: (bad) => ({ fontSize: '12px', color: bad ? C.danger : C.dim }),
-      foot: { fontSize: '12px', color: C.dim, lineHeight: 1.6, margin: 0 },
-      mono: { fontFamily: C.mono, wordBreak: 'break-all' },
+      msg: (bad) => ({ fontSize: '12.5px', color: bad ? C.danger : C.dim, lineHeight: 1.55, fontWeight: bad ? 500 : 400 }),
+      foot: { fontSize: '12px', color: C.dim, lineHeight: 1.65, margin: 0 },
+      mono: { fontFamily: C.mono, wordBreak: 'break-all', fontVariantNumeric: 'tabular-nums' },
       statItem: { display: 'grid', gap: '2px' },
-      statValue: { fontSize: '18px', fontWeight: 600 },
+      statValue: { fontSize: '18px', fontWeight: 600, fontVariantNumeric: 'tabular-nums', letterSpacing: '-0.01em' },
       statKey: { fontSize: '12px', color: C.dim },
       range: { width: '100%', accentColor: C.accent, cursor: 'pointer' },
       sliderHead: { display: 'flex', alignItems: 'baseline', gap: '8px', justifyContent: 'space-between' },
-      sliderValue: { fontSize: '13px', fontWeight: 600, fontFamily: C.mono },
+      sliderValue: { fontSize: '13px', fontWeight: 600, fontFamily: C.mono, fontVariantNumeric: 'tabular-nums' },
     }
 
     // ═════════════════════════ [P] 页面骨架样式 ═════════════════════════
     // 页面骨架（Page / Card / Section / Footer）用 P，不并入插件的 S。
-    // 插件无法通过覆盖 S 改变页面层级，六个插件的设置页因此保持同构。
+    // 插件无法通过覆盖 S 改变页面层级，各接入插件的设置页因此保持同构。
     const P = {
-      page: { display: 'grid', gap: '14px', color: C.text },
-      head: { display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' },
-      title: { fontSize: '16px', fontWeight: 600, margin: 0, lineHeight: 1.3 },
+      page: { display: 'grid', gap: '16px', color: C.text },
+      head: { display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', paddingBottom: '10px', borderBottom: '1px solid ' + C.border },
+      title: { fontSize: '18px', fontWeight: 600, margin: 0, lineHeight: 1.3, letterSpacing: '-0.01em' },
       meta: { fontSize: '12px', color: C.dim },
       headRight: { marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: '8px' },
-      badge: { fontSize: '12px', color: C.dim, border: '1px solid ' + C.border, borderRadius: '999px', padding: '1px 8px' },
+      badge: { fontSize: '12px', color: C.dim, border: '1px solid ' + C.border, borderRadius: '999px', padding: '2px 8px', fontVariantNumeric: 'tabular-nums' },
       card: {
-        border: '1px solid ' + C.border, borderRadius: C.radius, padding: '16px 18px',
-        display: 'grid', gap: '12px',
+        border: '1px solid ' + C.border, borderRadius: C.radius, padding: '14px 16px',
+        display: 'grid', gap: '12px', boxSizing: 'border-box',
       },
-      cardHead: { display: 'grid', gap: '3px' },
+      cardHead: { display: 'grid', gap: '4px' },
       cardTitleRow: { display: 'flex', alignItems: 'baseline', gap: '8px', flexWrap: 'wrap' },
-      cardTitle: { fontSize: '15px', fontWeight: 600, margin: 0 },
+      cardTitle: { fontSize: '14px', fontWeight: 600, margin: 0 },
       cardAction: { marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' },
-      cardDesc: { margin: 0, fontSize: '12px', lineHeight: 1.6, color: C.dim },
-      section: { borderTop: '1px solid ' + C.border, paddingTop: '10px', display: 'grid', gap: '10px' },
+      cardDesc: { margin: 0, fontSize: '12.5px', lineHeight: 1.65, color: C.dim },
+      section: { border: '1px solid ' + C.border, borderRadius: C.radiusSm, background: C.surface, padding: '12px 14px', display: 'grid', gap: '10px' },
       sectionHead: {
         display: 'flex', alignItems: 'baseline', gap: '8px', width: '100%',
         background: 'transparent', border: 0, padding: 0, cursor: 'pointer',
@@ -849,9 +858,9 @@ window.__ModuleLoader__.load({
       sectionChevron: { fontSize: '12px', color: C.dim, flex: 'none' },
       sectionBody: { display: 'grid', gap: '10px' },
       footer: { fontSize: '12px', color: C.dim, lineHeight: 1.6, margin: 0 },
-      ok: { fontSize: '12px', color: C.ok },
-      bad: { fontSize: '12px', color: C.danger },
-      note: { fontSize: '12px', color: C.dim },
+      ok: { fontSize: '12.5px', color: C.ok, lineHeight: 1.55 },
+      bad: { fontSize: '12.5px', color: C.danger, lineHeight: 1.55 },
+      note: { fontSize: '12.5px', color: C.dim, lineHeight: 1.55 },
       empty: { fontSize: '12.5px', color: C.dim, fontStyle: 'italic' },
     }
 
@@ -986,7 +995,9 @@ window.__ModuleLoader__.load({
     /** 保存状态行：saving / saved / error；text 为空时不渲染。 */
     function StatusLine ({ state, text }) {
       if (!text) return null
-      const style = state === 'error' ? P.bad : state === 'saved' ? P.ok : P.note
+      const base = state === 'error' ? P.bad : state === 'saved' ? P.ok : P.note
+      const color = state === 'error' ? C.danger : state === 'saved' ? C.ok : C.border
+      const style = { ...base, borderLeft: '2px solid ' + color, paddingLeft: '8px' }
       return h('div', { style, role: state === 'error' ? 'alert' : 'status' }, text)
     }
 
@@ -1013,8 +1024,8 @@ window.__ModuleLoader__.load({
     /** 操作键帽：把“右键”“左键”这类操作词从说明文字里挑出来，视觉上先看到它。 */
     const KEYCAP = {
       display: 'inline-block', fontFamily: C.mono, fontSize: '11px', lineHeight: 1.4,
-      padding: '1px 6px', borderRadius: '4px',
-      border: '1px solid ' + C.border, background: 'rgba(130,130,140,0.14)',
+      padding: '2px 6px', borderRadius: C.radiusSm, fontVariantNumeric: 'tabular-nums',
+      border: '1px solid ' + C.border, background: C.surface,
     }
     /** 键帽与文字同一行的容器。 */
     const KEYCAP_ROW = { display: 'inline-flex', alignItems: 'center', gap: '6px' }
