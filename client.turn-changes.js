@@ -3,7 +3,7 @@
 //
 // 宿主 `workspaceChanges` 只把改动摘要存在内存，会话关闭或 DSH 重启后旧轮次的
 // `/api/changes.summary` 返回 404，宿主的改动卡就空了。这个 chunk 在
-// `conversation.chat.turnTail` 挂一个补偿组件：
+// `conversation.chat.turnTail` 挂一个补偿组件（受设置页“历史轮改动文件”开关控制）：
 //   1. 先取本轮最新 workspace/changes 的 seq（TurnLocation.data 的 deliverables），
 //      宿主仍能提供摘要时不渲染，避免两张卡；
 //   2. 宿主缺失时读取插件持久化的文件列表（`/api/dsh-comfort/changes`）；
@@ -371,6 +371,18 @@ window.__ModuleLoader__.load({
     }
 
     function TurnChangesTail (props) {
+      const featureOn = props.featureOn
+      const subscribe = props.subscribe
+      const [enabled, setEnabled] = useState(() => (
+        typeof featureOn === 'function' ? Boolean(featureOn('turn-changes')) : true
+      ))
+      useEffect(() => {
+        if (typeof featureOn !== 'function') return undefined
+        const sync = () => setEnabled(Boolean(featureOn('turn-changes')))
+        sync()
+        return typeof subscribe === 'function' ? subscribe(sync) : undefined
+      }, [])
+      if (!enabled) return null
       const direct = typeof props.sessionId === 'string' && props.sessionId !== '' ? props.sessionId : null
       if (direct !== null) return h(TurnChangesTailCore, { ...props, resolvedSessionId: direct })
       if (typeof props.useSession === 'function') return h(TurnChangesTailWithSession, props)
@@ -384,7 +396,9 @@ window.__ModuleLoader__.load({
      */
     function mount (ctx, deps) {
       const t = deps && typeof deps.t === 'function' ? deps.t : (key) => key
-      const Tail = (props) => h(TurnChangesTail, { ...props, t })
+      const featureOn = deps && typeof deps.featureOn === 'function' ? deps.featureOn : () => true
+      const subscribe = deps && typeof deps.subscribe === 'function' ? deps.subscribe : null
+      const Tail = (props) => h(TurnChangesTail, { ...props, t, featureOn, subscribe })
       if (!ctx.slots || typeof ctx.slots.inject !== 'function' || typeof ctx.slots.register !== 'function') {
         return () => {}
       }

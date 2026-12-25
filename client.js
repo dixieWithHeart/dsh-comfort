@@ -66,6 +66,18 @@ window.__ModuleLoader__.load({
         descKey: 'feature.openNative.desc',
       },
       {
+        id: 'turn-changes',
+        settingsKey: 'turnChangesEnabled',
+        titleKey: 'feature.turnChanges.title',
+        descKey: 'feature.turnChanges.desc',
+      },
+      {
+        id: 'plan-auto-enter',
+        settingsKey: 'planAutoEnterEnabled',
+        titleKey: 'feature.planAutoEnter.title',
+        descKey: 'feature.planAutoEnter.desc',
+      },
+      {
         id: 'find',
         settingsKey: 'findEnabled',
         titleKey: 'feature.find.title',
@@ -97,6 +109,17 @@ window.__ModuleLoader__.load({
       },
     ]
 
+    /** 设置页顶部标签顺序：简单功能收拢轻量开关；上下文自压缩独立；LLM 体验优化保留推荐与优化。 */
+    const SETTINGS_TABS = [
+      ['simple', 'tab.simple'],
+      ['find', 'tab.find'],
+      ['rewind', 'tab.rewind'],
+      ['workspace-order', 'tab.workspace'],
+      ['interrupt-continue', 'tab.continue'],
+      ['surgery', 'tab.surgery'],
+      ['llm', 'tab.llm'],
+    ]
+
     /** 界面字典：zh / en 键集合必须完全一致（tools/test-locale.mjs 断言）。 */
     const DICTS = {
       zh: {
@@ -116,6 +139,18 @@ window.__ModuleLoader__.load({
         'feature.openNative.titleShort': '打开原文件',
         'key.rightClick': '右键',
         'feature.openNative.desc': '交付卡片与轮末改动卡：右键 → 系统默认程序；左键 → 预览 / 审阅。',
+        'feature.turnChanges.title': '历史轮改动文件',
+        'feature.turnChanges.desc': 'DSH 重启或会话重开后，旧回合的改动卡仍列出文件名与增删行数；关掉只隐藏这些持久卡片，已保存的记录保留。',
+        'feature.planAutoEnter.title': '自动进入计划模式',
+        'feature.planAutoEnter.desc': '允许模型在符合条件时调用 enter_plan_mode 进入 Plan 模式；需要 personal preset 的 planning 组挂载本插件子入口。关闭后该工具不注册。',
+        'feature.planAutoEnter.noAutoSidebar': '不自动在侧边栏打开计划',
+        'feature.planAutoEnter.noAutoSidebarDesc': '开启后，计划待审时不再自动在右侧打开 Markdown 计划；仍可点计划卡片或“查看全文”手动打开。',
+        'planMode.cardTitle': '计划模式',
+        'planMode.cardDesc': '控制何时自动进入 Plan 模式（默认短触发规则）、提示词与侧边栏是否自动打开计划。',
+        'planMode.prompt': '计划模式提示词',
+        'planMode.promptChars': '{count} / {max} 字符',
+        'planMode.promptHint': '默认只含保守的进入触发规则（何时调用 enter_plan_mode）；可按需补充进入后的探索、提问与计划写法。失焦保存，下一次模型请求生效（无需重启 DSH）。留空或点“恢复默认提示词”使用内置默认。',
+        'planMode.promptReset': '恢复默认提示词',
         'feature.find.title': '会话内查找',
         'feature.find.desc': 'Ctrl+F 搜当前会话（含代码块与工具卡片），不搜输入框与侧栏。',
         'feature.find.list': '结果列表',
@@ -235,6 +270,18 @@ window.__ModuleLoader__.load({
         savedOff: '已关闭',
         savedFeatureOn: '已开启',
         savedFeatureOff: '已关闭',
+        'tab.simple': '简单功能',
+        'tab.find': '会话查找',
+        'tab.rewind': '会话撤回',
+        'tab.workspace': '工作区',
+        'tab.continue': '中断继续',
+        'tab.surgery': '上下文自压缩',
+        'tab.llm': 'LLM 体验优化',
+        'tabs.aria': '功能导航',
+        'tab.llmLoading': '正在加载 LLM 体验优化…',
+        'tab.llmError': 'LLM 体验优化加载失败：{error}',
+        'tab.surgeryLoading': '正在加载上下文自压缩…',
+        'tab.surgeryError': '上下文自压缩加载失败：{error}',
         localeFallback: 'locale 服务不可用：界面文案固定中文',
       },
       en: {
@@ -254,6 +301,18 @@ window.__ModuleLoader__.load({
         'feature.openNative.titleShort': 'Open file',
         'key.rightClick': 'Right-click',
         'feature.openNative.desc': 'Cards and turn-end change cards: right-click → system app; left-click → preview / review.',
+        'feature.turnChanges.title': 'Turn change history',
+        'feature.turnChanges.desc': 'After a DSH restart or reopening a session, old turns still list their changed files and line counts. Turning this off hides only these persistent cards; saved records remain.',
+        'feature.planAutoEnter.title': 'Auto-enter plan mode',
+        'feature.planAutoEnter.desc': 'Lets the model call enter_plan_mode when eligible to enter Plan mode; requires this plugin sub-entry mounted in the personal preset planning group. When off, the tool is not registered.',
+        'feature.planAutoEnter.noAutoSidebar': 'Do not auto-open plans in sidebar',
+        'feature.planAutoEnter.noAutoSidebarDesc': 'When on, a pending plan no longer opens automatically as a Markdown tab on the right; you can still open it from the plan card or View full plan.',
+        'planMode.cardTitle': 'Plan mode',
+        'planMode.cardDesc': 'Controls when to enter Plan mode automatically (short conservative triggers by default), the prompt, and whether the plan opens automatically in the sidebar.',
+        'planMode.prompt': 'Plan mode prompt',
+        'planMode.promptChars': '{count} / {max} chars',
+        'planMode.promptHint': 'By default this only contains conservative entry triggers (when to call enter_plan_mode); add exploration, asking, and plan-writing guidance if needed. Saved on blur and takes effect on the next model request without restarting DSH. Leave blank or click Restore to use the built-in default.',
+        'planMode.promptReset': 'Restore default prompt',
         'feature.find.title': 'Find in conversation',
         'feature.find.desc': 'Ctrl+F searches the current conversation (code blocks and tool cards included), never inputs or the sidebar.',
         'feature.find.list': 'Result list',
@@ -373,6 +432,18 @@ window.__ModuleLoader__.load({
         savedOff: 'Off',
         savedFeatureOn: 'On',
         savedFeatureOff: 'Off',
+        'tab.simple': 'Simple',
+        'tab.find': 'Find',
+        'tab.rewind': 'Rewind',
+        'tab.workspace': 'Workspace',
+        'tab.continue': 'Auto-continue',
+        'tab.surgery': 'Context compaction',
+        'tab.llm': 'LLM experience',
+        'tabs.aria': 'Feature navigation',
+        'tab.llmLoading': 'Loading LLM experience…',
+        'tab.llmError': 'Failed to load LLM experience: {error}',
+        'tab.surgeryLoading': 'Loading context compaction…',
+        'tab.surgeryError': 'Failed to load context compaction: {error}',
         localeFallback: 'locale service unavailable: UI text stays in Chinese',
       },
     }
@@ -450,6 +521,10 @@ window.__ModuleLoader__.load({
         // 只放这里会漏键，漏掉的键在首帧按各自 fallback 显示，可能与真实值不一致。
         enabled: true,
         openNative: true,
+        turnChangesEnabled: true,
+        planAutoEnterEnabled: true,
+        planAutoEnterPrompt: '',
+        planSuppressSidebarOpen: false,
         findEnabled: true,
         findList: true,
         findListLimit: 100,
@@ -471,6 +546,8 @@ window.__ModuleLoader__.load({
       },
       features: {
         'open-native': true,
+        'turn-changes': true,
+        'plan-auto-enter': true,
         find: true,
         rewind: true,
         'rewind-restore': false,
@@ -481,9 +558,16 @@ window.__ModuleLoader__.load({
       /** 置顶的工作区 id，按置顶先后；右键菜单据此显示“置顶 / 取消置顶”。 */
       pinnedWorkspaces: [],
       settingsPath: '',
+      planPrompt: null,
     }
     const listeners = new Set()
     const emit = () => { for (const fn of listeners) fn(state) }
+    /** 供独立 chunk 订阅状态变化（如历史轮改动卡的显示开关）。 */
+    function subscribeState (listener) {
+      if (typeof listener !== 'function') return () => {}
+      listeners.add(listener)
+      return () => { listeners.delete(listener) }
+    }
 
     async function refresh () {
       try {
@@ -500,6 +584,7 @@ window.__ModuleLoader__.load({
           pinnedWorkspaces: Array.isArray(j.pinnedWorkspaces) ? j.pinnedWorkspaces : state.pinnedWorkspaces,
           settingsPath: j.settingsPath || state.settingsPath,
           continue: j.continue || state.continue,
+          planPrompt: j.planPrompt || state.planPrompt,
         }
       } catch (e) {
         state = { ...state, loading: false, error: (e && e.message) || '无法连接宿主路由' }
@@ -530,6 +615,7 @@ window.__ModuleLoader__.load({
           features: j.features || state.features,
           settingsPath: j.settingsPath || state.settingsPath,
           continue: j.continue || state.continue,
+          planPrompt: j.planPrompt || state.planPrompt,
           error: null,
         }
         emit()
@@ -725,6 +811,27 @@ window.__ModuleLoader__.load({
         listeners.add(setSnap)
         setSnap(state)
         return () => { listeners.delete(setSnap) }
+      }, [])
+      return snap
+    }
+
+    /** LLM 体验优化面板 chunk 的加载状态：单设置页里作为“LLM 体验优化”标签的内容。 */
+    let llmPanelComponent = null
+    let llmPanelError = null
+    const llmPanelListeners = new Set()
+    const llmPanelSnapshot = () => ({ Component: llmPanelComponent, error: llmPanelError })
+    function setLlmPanel (Component, error) {
+      llmPanelComponent = typeof Component === 'function' ? Component : null
+      llmPanelError = typeof error === 'string' && error !== '' ? error : null
+      const snap = llmPanelSnapshot()
+      for (const fn of [...llmPanelListeners]) fn(snap)
+    }
+    function useLlmPanel () {
+      const [snap, setSnap] = useState(llmPanelSnapshot)
+      useEffect(() => {
+        llmPanelListeners.add(setSnap)
+        setSnap(llmPanelSnapshot())
+        return () => { llmPanelListeners.delete(setSnap) }
       }, [])
       return snap
     }
@@ -1020,6 +1127,44 @@ window.__ModuleLoader__.load({
       )
     }
 
+    /** 设置页顶部标签栏：切换式导航，选项为 `[[value, label], ...]`。 */
+    function TabBar ({ value, options, onChange }) {
+      const select = (index, list) => {
+        const item = options[index]
+        if (!item) return
+        onChange(item[0])
+        const tabs = list && typeof list.querySelectorAll === 'function'
+          ? list.querySelectorAll('[role="tab"]')
+          : []
+        const next = tabs[index]
+        if (next && typeof next.focus === 'function') next.focus()
+      }
+      const onKeyDown = (event, index) => {
+        let next = null
+        if (event.key === 'ArrowRight') next = (index + 1) % options.length
+        else if (event.key === 'ArrowLeft') next = (index - 1 + options.length) % options.length
+        else if (event.key === 'Home') next = 0
+        else if (event.key === 'End') next = options.length - 1
+        if (next === null) return
+        if (typeof event.preventDefault === 'function') event.preventDefault()
+        select(next, event.currentTarget && event.currentTarget.parentElement)
+      }
+      return h('div', { role: 'tablist', 'aria-label': t('tabs.aria'), style: S.tabBar },
+        options.map(([key, label], index) => h('button', {
+          key,
+          id: 'dsh-comfort-tab-' + key,
+          type: 'button',
+          role: 'tab',
+          className: TAB_CLASS,
+          'aria-selected': value === key ? 'true' : 'false',
+          'aria-controls': 'dsh-comfort-panel-' + key,
+          tabIndex: value === key ? 0 : -1,
+          style: S.tab(value === key),
+          onClick: () => onChange(key),
+          onKeyDown: (event) => onKeyDown(event, index),
+        }, label)))
+    }
+
     // 模板优先：通用键全部来自 S_BASE，这里只放本插件特有的结构样式。
     /** 操作键帽：把“右键”“左键”这类操作词从说明文字里挑出来，视觉上先看到它。 */
     const KEYCAP = {
@@ -1029,8 +1174,40 @@ window.__ModuleLoader__.load({
     }
     /** 键帽与文字同一行的容器。 */
     const KEYCAP_ROW = { display: 'inline-flex', alignItems: 'center', gap: '6px' }
+    /** 设置页顶部标签栏：横向通道条，窄宽度折行；激活标签用 2px 下缘指示线。 */
+    const TAB_BAR = {
+      display: 'flex',
+      alignItems: 'stretch',
+      flexWrap: 'wrap',
+      columnGap: '2px',
+      borderBottom: '1px solid ' + C.border,
+      minWidth: 0,
+    }
+    const TAB_CLASS = 'dsh-comfort-tab'
+    const TAB_PANEL = { display: 'grid', gap: '16px' }
+    const TAB_PANEL_HIDDEN = { display: 'none' }
     const S = {
       ...S_BASE,
+      tabBar: TAB_BAR,
+      tab: (active) => ({
+        padding: '8px 8px',
+        border: 0,
+        borderBottom: '2px solid ' + (active ? C.accent : 'transparent'),
+        background: 'transparent',
+        color: active ? C.text : C.dim,
+        fontSize: '13px',
+        lineHeight: 1.45,
+        fontWeight: active ? 600 : 400,
+        cursor: 'pointer',
+        whiteSpace: 'nowrap',
+        flex: '0 0 auto',
+        fontFamily: 'inherit',
+        transition: motion('color 120ms ease, border-color 120ms ease'),
+      }),
+      tabPanel: TAB_PANEL,
+      tabPanelHidden: TAB_PANEL_HIDDEN,
+      planPrompt: { ...S_BASE.textarea, minHeight: '180px' },
+      promptBar: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', justifyContent: 'space-between' },
     }
 
     /** 操作键帽：一个短操作词（右键 / 左键），用于在标题里突出操作方式。 */
@@ -1039,6 +1216,19 @@ window.__ModuleLoader__.load({
     }
 
     // ═══ 5. 设置页（slot: settings.section）═════════════════════════════
+    /** 标签栏的 hover 颜色：内联样式写不了 :hover；过渡由 S.tab 的 motion() 处理。 */
+    const SETTINGS_STYLE_ID = 'dsh-comfort-settings-style'
+
+    function ensureSettingsStyle () {
+      if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return
+      if (typeof document.head === 'undefined' || typeof document.createElement !== 'function') return
+      if (document.getElementById(SETTINGS_STYLE_ID) !== null) return
+      const style = document.createElement('style')
+      style.id = SETTINGS_STYLE_ID
+      style.textContent = `.${TAB_CLASS}:hover { color: ${C.text}; }`
+      document.head.appendChild(style)
+    }
+
     /** 设置页导航图标：圆环 + 四向刻度（表示“舒适度调节”，跟随 currentColor）。 */
     function SettingsIcon ({ size }) {
       const px = Number(size) || 18
@@ -1080,11 +1270,15 @@ window.__ModuleLoader__.load({
 
     function SettingsCard () {
       const s = useStore()
+      const [tab, setTab] = useState(SETTINGS_TABS[0][0])
+      const llmPanel = useLlmPanel()
       const [msg, setMsg] = useState(null)
       /** 滑条拖动中的本地值（按配置键）：轮询回来之前以它为准，避免拖到一半被旧值弹回。 */
       const [preview, setPreview] = useState({})
       /** 当前模式名单文本框的草稿：{ mode, text }；失焦才保存，避免轮询盖掉正在输入的内容。 */
       const [listDraft, setListDraft] = useState(null)
+      /** 计划模式提示词草稿：失焦保存；轮询回来时以草稿优先，避免输入被覆盖。 */
+      const [planPromptDraft, setPlanPromptDraft] = useState(null)
       /** 同一草稿的 ref：卸载清理时用来补一次保存（cleanup 闭包读不到最新 state）。 */
       const listDraftRef = useRef(null)
       useEffect(() => {
@@ -1119,11 +1313,13 @@ window.__ModuleLoader__.load({
         const seq = ++saveSeq.current
         try {
           await save(patch)
-          if (seq !== saveSeq.current) return
+          if (seq !== saveSeq.current) return false
           if (okText) flash(okText, false)
+          return true
         } catch (e) {
-          if (seq !== saveSeq.current) return
+          if (seq !== saveSeq.current) return false
           flash(t('saveFailed', { error: (e && e.message) || t('stillRunning') }), true)
+          return false
         }
       }, [])
 
@@ -1247,6 +1443,32 @@ window.__ModuleLoader__.load({
         })
       }
 
+      const planPromptInfo = s.planPrompt || {}
+      const planPromptDefault = typeof planPromptInfo.default === 'string' ? planPromptInfo.default : ''
+      const planPromptEffective = typeof planPromptInfo.effective === 'string' ? planPromptInfo.effective : planPromptDefault
+      const planPromptMax = Number.isInteger(planPromptInfo.maxChars) ? planPromptInfo.maxChars : 8000
+      const planPromptValue = planPromptDraft !== null ? planPromptDraft : planPromptEffective
+      const resetPlanPromptDisabled = !planPromptInfo.customized && planPromptDraft === null
+      const savePlanPromptDraft = () => {
+        if (planPromptDraft === null) return
+        const draft = planPromptDraft
+        const trimmed = draft.trim()
+        const value = trimmed === '' || trimmed === planPromptDefault.trim() ? '' : draft
+        const current = typeof s.settings.planAutoEnterPrompt === 'string' ? s.settings.planAutoEnterPrompt : ''
+        if (value === current) {
+          setPlanPromptDraft(null)
+          return
+        }
+        void persist({ planAutoEnterPrompt: value }, t('saved')).then((ok) => {
+          if (ok) setPlanPromptDraft((cur) => (cur === draft ? null : cur))
+        })
+      }
+      const resetPlanPrompt = () => {
+        void persist({ planAutoEnterPrompt: '' }, t('saved')).then((ok) => {
+          if (ok) setPlanPromptDraft(null)
+        })
+      }
+
       /**
        * 数值配置的滑条。拖动中只更新本地预览值，停手 350ms 才写盘。
        * 范围必须与宿主 `NUMBER_LIMITS` 一致，否则会出现“页面能拖、服务端拒绝”。
@@ -1275,136 +1497,201 @@ window.__ModuleLoader__.load({
         })
       }
 
+      const tabOptions = SETTINGS_TABS.map(([id, labelKey]) => [id, t(labelKey)])
+      /** 标签面板常驻 DOM、只切显示：保留未提交草稿，并让渲染测试覆盖全部分支。 */
+      const tabPanel = (id, children) => h('div', {
+        key: 'panel-' + id,
+        id: 'dsh-comfort-panel-' + id,
+        role: 'tabpanel',
+        'aria-labelledby': 'dsh-comfort-tab-' + id,
+        hidden: tab !== id,
+        style: tab === id ? S.tabPanel : S.tabPanelHidden,
+      }, children)
+
       return h(Page, {
         title: t('title'),
         version: s.version,
         status: statusText,
         desc: t('desc'),
+        toggle: h(Inline, { gap: '8px' },
+          h('span', { style: S.hint }, t('masterTitle')),
+          h(Toggle, {
+            on: enabled,
+            label: t('masterTitle'),
+            onChange: (v) => persist({ enabled: v }, v ? t('savedOn') : t('savedOff')),
+          }),
+        ),
         footer: t('footer', { path: s.settingsPath || '~/.dsh/dsh-comfort.json' }),
         children: [
           msg ? h(StatusLine, { state: msg.bad ? 'error' : 'saved', text: msg.text }) : null,
-
-          h(Card, {
-            title: t('masterTitle'),
-            desc: t('masterDesc'),
-            action: h(Inline, { gap: '8px' },
-              h('span', { style: S.hint }, enabled ? t('on') : t('off')),
-              h(Toggle, {
-                on: enabled,
-                label: t('toggleAll'),
-                onChange: (v) => persist({ enabled: v }, v ? t('savedOn') : t('savedOff')),
-              }),
-            ),
-          }),
-
-          h('div', { style: { display: 'grid', gap: '12px' } },
+          h(TabBar, { value: tab, options: tabOptions, onChange: setTab }),
+          tabPanel('simple', [
             featureCard('open-native', null, h('span', { style: KEYCAP_ROW },
               h(Keycap, null, t('key.rightClick')),
               h('span', null, t('feature.openNative.titleShort')),
             )),
-            featureCard('find', h(Stack, { gap: '12px' },
-              h(Row, {
-                title: t('feature.find.list'),
-                desc: t('feature.find.listDesc'),
-                control: featureToggle('findList', 'feature.find.list'),
-              }),
-              numberSlider(
-                'findListLimit', 'feature.find.listLimit', 'feature.find.listLimitHint',
-                20, 500, DEFAULT_FIND_LIST_LIMIT, 'find.listLimitValue', !Boolean(s.settings.findList),
-              ),
-              numberSlider(
-                'findContextChars', 'feature.find.contextChars', 'feature.find.contextCharsHint',
-                20, 200, DEFAULT_FIND_CONTEXT_CHARS, 'find.contextCharsValue', !Boolean(s.settings.findList),
-              ),
-            )),
-            featureCard('rewind', h(Stack, { gap: '12px' },
-              h(Row, {
-                title: t('feature.rewind.confirm'),
-                desc: t('feature.rewind.confirmDesc'),
-                control: featureToggle('rewindConfirm', 'feature.rewind.confirm'),
-              }),
-              h(Row, {
-                title: t('feature.rewindRestore.title'),
-                desc: t('feature.rewindRestore.desc'),
-                control: featureToggle('rewindRestoreFiles', 'feature.rewindRestore.title'),
-              }),
-              numberSlider(
-                'rewindMaxFileMB', 'feature.rewindRestore.maxSize', 'feature.rewindRestore.maxSizeHint',
-                1, 256, DEFAULT_MAX_FILE_MB, 'feature.rewindRestore.maxSizeValue',
-                !Boolean(s.settings.rewindRestoreFiles),
-              ),
-            )),
-            featureCard('workspace-order', h(Stack, { gap: '12px' },
-              h(Row, {
-                title: t('feature.workspaceOrder.pauseOnHover'),
-                desc: t('feature.workspaceOrder.pauseOnHoverDesc'),
-                control: featureToggle('autoOrderPauseOnHover', 'feature.workspaceOrder.pauseOnHover'),
-              }),
-              h(Row, {
-                title: t('feature.workspaceOrder.turnEndOnly'),
-                desc: t('feature.workspaceOrder.turnEndOnlyDesc'),
-                control: featureToggle('autoOrderTurnEndOnly', 'feature.workspaceOrder.turnEndOnly'),
-              }),
-            )),
-            featureCard('interrupt-continue', h(Stack, { gap: '12px' },
-              numberSlider(
-                'continueMaxRetries', 'feature.continue.maxRetries', 'feature.continue.maxRetriesHint',
-                1, 100, 20, 'feature.continue.maxRetriesValue', !Boolean(s.settings.continueEnabled),
-              ),
-              h('div', { style: S.field },
-                h('span', { style: S.rowTitle }, t('feature.continue.mode')),
-                h(ChipGroup, {
-                  value: activeMode,
-                  options: [
-                    ['whitelist', t('feature.continue.mode.whitelist')],
-                    ['blacklist', t('feature.continue.mode.blacklist')],
-                  ],
-                  disabled: !Boolean(s.settings.continueEnabled),
-                  onChange: changeMode,
+            featureCard('turn-changes'),
+            h(Card, {
+              key: 'plan-mode',
+              title: t('planMode.cardTitle'),
+              desc: t('planMode.cardDesc'),
+              children: h(Stack, { gap: '12px' },
+                h(Row, {
+                  title: t('feature.planAutoEnter.title'),
+                  desc: t('feature.planAutoEnter.desc'),
+                  control: featureToggle('planAutoEnterEnabled', 'feature.planAutoEnter.title'),
                 }),
-                h('span', { style: S.hint }, t(activeMode === 'blacklist'
-                  ? 'feature.continue.modeBlacklistDesc'
-                  : 'feature.continue.modeWhitelistDesc')),
+                h(Row, {
+                  title: t('feature.planAutoEnter.noAutoSidebar'),
+                  desc: t('feature.planAutoEnter.noAutoSidebarDesc'),
+                  control: featureToggle('planSuppressSidebarOpen', 'feature.planAutoEnter.noAutoSidebar'),
+                }),
+                h('div', { style: S.field },
+                  h('div', { style: S.sliderHead },
+                    h('span', { style: S.rowTitle }, t('planMode.prompt')),
+                    h('span', { style: S.hint }, t('planMode.promptChars', {
+                      count: String(planPromptValue.length),
+                      max: String(planPromptMax),
+                    })),
+                  ),
+                  h('textarea', {
+                    rows: 10,
+                    style: S.planPrompt,
+                    value: planPromptValue,
+                    maxLength: planPromptMax,
+                    spellCheck: false,
+                    'aria-label': t('planMode.prompt'),
+                    'data-comfort-plan-prompt': '',
+                    onChange: (e) => setPlanPromptDraft(e.target.value),
+                    onBlur: savePlanPromptDraft,
+                  }),
+                  h('span', { style: S.hint }, t('planMode.promptHint')),
+                  h('div', { style: S.promptBar },
+                    h('button', {
+                      type: 'button',
+                      style: S.btn(resetPlanPromptDisabled),
+                      disabled: resetPlanPromptDisabled,
+                      'data-comfort-plan-prompt-reset': '',
+                      onMouseDown: (e) => {
+                        if (e && typeof e.preventDefault === 'function') e.preventDefault()
+                      },
+                      onClick: resetPlanPrompt,
+                    }, t('planMode.promptReset')),
+                  ),
+                ),
               ),
-              h('div', { style: S.field },
-                h('span', { style: S.rowTitle }, t(
+            }),
+          ]),
+          tabPanel('find', featureCard('find', h(Stack, { gap: '12px' },
+            h(Row, {
+              title: t('feature.find.list'),
+              desc: t('feature.find.listDesc'),
+              control: featureToggle('findList', 'feature.find.list'),
+            }),
+            numberSlider(
+              'findListLimit', 'feature.find.listLimit', 'feature.find.listLimitHint',
+              20, 500, DEFAULT_FIND_LIST_LIMIT, 'find.listLimitValue', !Boolean(s.settings.findList),
+            ),
+            numberSlider(
+              'findContextChars', 'feature.find.contextChars', 'feature.find.contextCharsHint',
+              20, 200, DEFAULT_FIND_CONTEXT_CHARS, 'find.contextCharsValue', !Boolean(s.settings.findList),
+            ),
+          ))),
+          tabPanel('rewind', featureCard('rewind', h(Stack, { gap: '12px' },
+            h(Row, {
+              title: t('feature.rewind.confirm'),
+              desc: t('feature.rewind.confirmDesc'),
+              control: featureToggle('rewindConfirm', 'feature.rewind.confirm'),
+            }),
+            h(Row, {
+              title: t('feature.rewindRestore.title'),
+              desc: t('feature.rewindRestore.desc'),
+              control: featureToggle('rewindRestoreFiles', 'feature.rewindRestore.title'),
+            }),
+            numberSlider(
+              'rewindMaxFileMB', 'feature.rewindRestore.maxSize', 'feature.rewindRestore.maxSizeHint',
+              1, 256, DEFAULT_MAX_FILE_MB, 'feature.rewindRestore.maxSizeValue',
+              !Boolean(s.settings.rewindRestoreFiles),
+            ),
+          ))),
+          tabPanel('workspace-order', featureCard('workspace-order', h(Stack, { gap: '12px' },
+            h(Row, {
+              title: t('feature.workspaceOrder.pauseOnHover'),
+              desc: t('feature.workspaceOrder.pauseOnHoverDesc'),
+              control: featureToggle('autoOrderPauseOnHover', 'feature.workspaceOrder.pauseOnHover'),
+            }),
+            h(Row, {
+              title: t('feature.workspaceOrder.turnEndOnly'),
+              desc: t('feature.workspaceOrder.turnEndOnlyDesc'),
+              control: featureToggle('autoOrderTurnEndOnly', 'feature.workspaceOrder.turnEndOnly'),
+            }),
+          ))),
+          tabPanel('interrupt-continue', featureCard('interrupt-continue', h(Stack, { gap: '12px' },
+            numberSlider(
+              'continueMaxRetries', 'feature.continue.maxRetries', 'feature.continue.maxRetriesHint',
+              1, 100, 20, 'feature.continue.maxRetriesValue', !Boolean(s.settings.continueEnabled),
+            ),
+            h('div', { style: S.field },
+              h('span', { style: S.rowTitle }, t('feature.continue.mode')),
+              h(ChipGroup, {
+                value: activeMode,
+                options: [
+                  ['whitelist', t('feature.continue.mode.whitelist')],
+                  ['blacklist', t('feature.continue.mode.blacklist')],
+                ],
+                disabled: !Boolean(s.settings.continueEnabled),
+                onChange: changeMode,
+              }),
+              h('span', { style: S.hint }, t(activeMode === 'blacklist'
+                ? 'feature.continue.modeBlacklistDesc'
+                : 'feature.continue.modeWhitelistDesc')),
+            ),
+            h('div', { style: S.field },
+              h('span', { style: S.rowTitle }, t(
+                activeMode === 'blacklist' ? 'feature.continue.blacklist' : 'feature.continue.whitelist',
+              )),
+              h('textarea', {
+                rows: 3,
+                style: S.textarea,
+                value: listValue,
+                maxLength: MAX_CONTINUE_LIST_CHARS,
+                placeholder: t(
+                  activeMode === 'blacklist' ? 'feature.continue.blacklistPlaceholder' : 'feature.continue.whitelistPlaceholder',
+                ),
+                'aria-label': t(
                   activeMode === 'blacklist' ? 'feature.continue.blacklist' : 'feature.continue.whitelist',
-                )),
-                h('textarea', {
-                  rows: 3,
-                  style: S.textarea,
-                  value: listValue,
-                  maxLength: MAX_CONTINUE_LIST_CHARS,
-                  placeholder: t(
-                    activeMode === 'blacklist' ? 'feature.continue.blacklistPlaceholder' : 'feature.continue.whitelistPlaceholder',
-                  ),
-                  'aria-label': t(
-                    activeMode === 'blacklist' ? 'feature.continue.blacklist' : 'feature.continue.whitelist',
-                  ),
-                  disabled: !Boolean(s.settings.continueEnabled),
-                  onChange: (e) => {
-                    const next = { mode: activeMode, text: e.target.value }
-                    listDraftRef.current = next
-                    setListDraft(next)
-                  },
-                  onBlur: () => commitList(activeMode),
-                }),
-                h('span', { style: S.hint }, t(
-                  activeMode === 'blacklist' ? 'feature.continue.blacklistHint' : 'feature.continue.whitelistHint',
-                )),
-              ),
-              h(Row, {
-                title: t('feature.continue.maxTokens'),
-                desc: t('feature.continue.maxTokensDesc'),
-                control: featureToggle('continueMaxTokens', 'feature.continue.maxTokens'),
+                ),
+                disabled: !Boolean(s.settings.continueEnabled),
+                onChange: (e) => {
+                  const next = { mode: activeMode, text: e.target.value }
+                  listDraftRef.current = next
+                  setListDraft(next)
+                },
+                onBlur: () => commitList(activeMode),
               }),
-              h('span', { style: S.hint }, t('feature.continue.current', {
-                count: Number(cont.retryCount) || 0,
-                max: Number(cont.maxRetries) || 20,
-              })),
-              h('span', { style: S.hint }, lastContinueText),
-            )),
-          ),
+              h('span', { style: S.hint }, t(
+                activeMode === 'blacklist' ? 'feature.continue.blacklistHint' : 'feature.continue.whitelistHint',
+              )),
+            ),
+            h(Row, {
+              title: t('feature.continue.maxTokens'),
+              desc: t('feature.continue.maxTokensDesc'),
+              control: featureToggle('continueMaxTokens', 'feature.continue.maxTokens'),
+            }),
+            h('span', { style: S.hint }, t('feature.continue.current', {
+              count: Number(cont.retryCount) || 0,
+              max: Number(cont.maxRetries) || 20,
+            })),
+            h('span', { style: S.hint }, lastContinueText),
+          ))),
+          tabPanel('surgery', llmPanel.Component
+            ? h(llmPanel.Component, { view: 'surgery' })
+            : h('p', { style: S.hint, role: llmPanel.error ? 'alert' : undefined },
+                llmPanel.error ? t('tab.surgeryError', { error: llmPanel.error }) : t('tab.surgeryLoading'))),
+          tabPanel('llm', llmPanel.Component
+            ? h(llmPanel.Component, { view: 'llm' })
+            : h('p', { style: S.hint, role: llmPanel.error ? 'alert' : undefined },
+                llmPanel.error ? t('tab.llmError', { error: llmPanel.error }) : t('tab.llmLoading'))),
         ],
       })
     }
@@ -1515,6 +1802,16 @@ window.__ModuleLoader__.load({
       } else {
         console.warn(LOG, t('localeFallback'))
       }
+
+      // 设置页标签栏的 hover 规则（inline style 无法表达 :hover）
+      ctx.effect(() => {
+        ensureSettingsStyle()
+        return () => {
+          if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return
+          const style = document.getElementById(SETTINGS_STYLE_ID)
+          if (style !== null) style.remove()
+        }
+      }, 'dsh-comfort-settings-style')
 
       // 原生打开：0.3.0 用 remote.desktopFiles；旧宿主没有该命名空间，回调不执行，走旧通道兜底
       desktopFiles = null
@@ -1649,7 +1946,7 @@ window.__ModuleLoader__.load({
           require.async('./client.turn-changes.js')
             .then((mod) => {
               if (disposed) return
-              disposeTail = mod.mount(ctx, { t })
+              disposeTail = mod.mount(ctx, { t, featureOn, subscribe: subscribeState })
             })
             .catch((error) => console.warn(LOG, '历史改动卡加载失败：', error))
           return () => {
@@ -1657,6 +1954,54 @@ window.__ModuleLoader__.load({
             if (typeof disposeTail === 'function') disposeTail()
           }
         }, 'dsh-comfort-turn-changes')
+      }
+
+      // 计划侧栏自动打开守卫（独立 chunk）：默认关闭 = 不改宿主逻辑；开启后拦截自动打开
+      if (typeof require.async === 'function') {
+        ctx.effect(() => {
+          let disposed = false
+          let disposePlanSidebar = null
+          require.async('./client.plan-sidebar.js')
+            .then((mod) => {
+              if (disposed) return
+              if (mod && typeof mod.mount === 'function') {
+                disposePlanSidebar = mod.mount(ctx, { setting })
+              }
+            })
+            .catch((error) => console.warn(LOG, '计划侧栏守卫加载失败：', error))
+          return () => {
+            disposed = true
+            if (typeof disposePlanSidebar === 'function') disposePlanSidebar()
+          }
+        }, 'dsh-comfort-plan-sidebar')
+      }
+
+      // LLM 体验优化（独立 chunk）：总是加载——输入区推荐条 / 优化按钮与设置页的 LLM 标签都靠它。
+      if (typeof require.async === 'function') {
+        ctx.effect(() => {
+          let disposed = false
+          let disposeLlm = null
+          require.async('./client.llm.js')
+            .then((mod) => {
+              if (disposed) return
+              if (mod && typeof mod.mount === 'function') {
+                const dispose = mod.mount(ctx)
+                if (typeof dispose === 'function') disposeLlm = dispose
+              }
+              const panel = mod && typeof mod.SettingsPanel === 'function' ? mod.SettingsPanel : null
+              if (panel === null) setLlmPanel(null, 'SettingsPanel missing')
+              else setLlmPanel(panel, null)
+            })
+            .catch((error) => {
+              console.warn(LOG, 'LLM 体验优化加载失败：', error)
+              setLlmPanel(null, error && error.message ? error.message : String(error))
+            })
+          return () => {
+            disposed = true
+            if (typeof disposeLlm === 'function') disposeLlm()
+            setLlmPanel(null, null)
+          }
+        }, 'dsh-comfort-llm')
       }
 
       // 自研插件一律用 kind: 'list' 的槽位；single 槽位第二个注册会连带杀掉核心插件。

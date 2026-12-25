@@ -1,8 +1,8 @@
 # dsh-comfort · 多功能质量改善
 
-把日常操作里最费手的事收进一个插件：**右键交付卡片或改动卡用系统默认程序打开**、**Ctrl+F 会话内查找**、**每条用户消息旁 ↶ 撤回**、**工作区自动排序**、**历史轮改动文件**、**回合中断后自动继续**。左键保留宿主自己的预览与审阅。
+把日常操作里最费手的事收进一个插件：**右键交付卡片或改动卡用系统默认程序打开**、**Ctrl+F 会话内查找**、**每条用户消息旁的撤回按钮**、**工作区自动排序**、**历史轮改动文件**、**回合中断后自动继续**，以及并入的 **LLM 体验优化**（推荐继续提示词、优化输入提示词、上下文自压缩）。左键保留宿主自己的预览与审阅。
 
-每个功能一张卡片、各自独立开关；关掉总开关只停动作，设置页仍可打开。
+设置页只有一个导航项（设置 →“多功能质量改善”），页头右侧是总开关，标签栏按功能分为“简单功能 / 会话查找 / 会话撤回 / 工作区 / 中断继续 / 上下文自压缩 / LLM 体验优化”七个切换标签；每个功能独立开关，关掉总开关只停动作，设置页仍可打开。原独立插件 `dsh-comfort-by-llm` 已于 2026-12-24 并入本插件并归档到 `plugins\_archive\dsh-comfort-by-llm`，无需再同时安装。
 
 ## 安装
 
@@ -29,8 +29,34 @@ dsh plugin --profile desktop add dsh-comfort
 | 撤回时恢复文件 | 关 | 只恢复该回合改过的文本文件；二进制与 shell 直写不覆盖。默认关，误恢复会覆盖你后来的修改 |
 | 工作区自动排序 | 开 | 按最近一次对话时间排列左侧工作区；宿主 `workspaces.insertBefore` 持久化，刷新与重启保持。鼠标停在侧栏列表上时暂停（可关）；可切换为只在回合结束时排序 |
 | 工作区不自动排序 | — | 项目右键菜单“不自动排序”：该项目固定在最前并停止参与按时间的排序；再点“恢复自动排序”放回自动排序 |
-| 历史轮改动文件 | 开 | 宿主摘要只在内存；DSH 重启或会话重开后，旧轮次的改动卡仍能列出文件名与增删行数，点击打开 |
+| 历史轮改动文件 | 开 | 宿主摘要只在内存；DSH 重启或会话重开后，旧轮次的改动卡仍能列出文件名与增删行数，点击打开；设置页“简单功能”内可关闭显示（只隐藏持久卡片，已保存记录保留） |
 | 中断继续 | 开 | 回合因临时故障（超时 / 限流 / 服务器错误 / 网络错误 / 空响应 / 流提前结束）中断后自动补发 `continue`；默认白名单，可切黑名单；余额或配额不足等终态默认不续跑；同一会话连续失败上限默认 20 次，成功或手动发消息后重置 |
+| 推荐继续提示词 | 开 | 回合结束后复用当前会话完整对话前缀生成 3 条后续提示词，在输入框上方展示；点一条填入输入框（不发送）；`suggestMaxChars` 控制每条长度（默认 32，8–64）；可关自动生成改手动；模型固定跟随当前会话 |
+| 优化输入提示词 | 开 | 发送按钮前“优化”按钮按“目标 / 对象或范围 / 当前问题 / 期望结果”改写草稿并替换，可撤销 30 秒；可跟随当前会话或指定 DSH 模型目录中的模型 |
+| 上下文自压缩 | 开 | 六个 Agent 工具（`context_compact_sessions` / `list` / `read` / `apply` / `search` / `original`）：只读分段、可选预览正文、确认删减影响后由 Agent 亲自写摘要替换旧范围；支持跨会话手术、跨会话写入要求目标空闲；被压缩原文可检索/回读，日志不删 |
+| 自动进入计划模式 | 开（需 personal preset） | 模型工具 `enter_plan_mode`：在顶层 Agent 的人类直接轮次、尚未开始改动且无 goal 冲突时调用官方 `ctx.planMode.set(agent, true)` 进入 Plan 模式；需 preset 的 `planning` 组加载子入口 `dsh-comfort/plan-auto-enter`；可在设置页“简单功能 → 计划模式”关闭，关闭后动态注销工具；计划模式提示词与侧栏自动打开开关见下 |
+
+### LLM 体验优化（原 `dsh-comfort-by-llm`）
+
+推荐继续提示词与优化输入提示词在设置页“LLM 体验优化”标签内，受 LLM 段总开关 `llmEnabled`（原 `enabled`）与页面总开关 `enabled` 共同控制；上下文自压缩已独立为“上下文自压缩”标签，只受页面总开关与 `surgeryEnabled` 控制，不受 `llmEnabled` 影响。
+
+- **推荐继续提示词**：Host 复用当前会话活 Agent/Session 的完整对话前缀（`session.deriveMessages()` + `requestHeader().tools` + `session.toolHistory()` + `sessionId`），在末尾追加 request-only 用户指令生成 3 条 JSON 字符串数组建议；不设 `system`、不写会话、不进入上下文；找不到活会话返回 `session-not-live`（404）。请求与官方 `compaction-basic` 摘要请求同款，可复用上游 KV 缓存。缓存按 `sessionId + 最后 turn/end seq + 字数上限 + 提示词` 放内存（最多 200 会话）；自动模式在新回合结束后请求，手动模式点“推荐下一步”，“换一批”带 `force:true`。草稿非空 / 回合运行中 / 输入处理中时建议区只做视觉隐藏并保留占位；对话区距底部超过 24px 淡出、回到 24px 内淡入。
+- **优化输入提示词**：只把草稿文本发给模型（不带会话上下文），返回后剥掉外层代码围栏；单次草稿上限 12000 字、输出上限 16000 字符；返回前草稿变化或会话切换则丢弃不覆盖；含 `@` 引用的草稿禁用。模型配置（`optimizeModelSource` / `optimizeProvider` / `optimizeModel` / `optimizeReasoningEffort`）在“优化输入提示词”卡片内的“模型配置”区选择，默认跟随当前会话，可指定 `remote.models.catalog()` 中的 provider / 模型 / 推理强度；失效直接报 `configured-model-unavailable`（503），不静默回退。辅助调用带 `sessionId`（推荐用活会话 id；优化用请求里的会话 id，缺省 `dsh-comfort-llm-<uuid>`）；超时 60 秒（客户端 90 秒）。
+- **上下文自压缩**：六个工具都能带可选 `sessionId` 指向当前 DSH 进程的另一个活会话；工具按设置动态注册 / 注销（页面总开关或 `surgeryEnabled` 关闭时不暴露；不受 `llmEnabled` 影响）。`context_compact_list` 按保护规则切出已闭合可压缩分段；`context_compact_read` 可选预览（含 `[推理]` 块，分页 6000/200–16000，返回 `fullyRead` 进度，不参与 apply 门槛）；`context_compact_apply` 先全量校验所有分段（每段 `confirm: true` + `impact` ≤500 字、保护内容、配对、未闭合 compaction 锁、重叠、摘要变小等），全部通过再按 surface 顺序逐段写入 `user/message` + `surfaceOp: { op:'replace', ... }`，摘要头自动写入 `原范围` 与 `删减确认`；`context_compact_search` 按不区分大小写字面子串检索曾被压缩遮蔽的原文；`context_compact_original` 按同条压缩记录内的原范围分页回读。跨会话写入要求目标空闲（`target-busy` 409）；读取进度与幂等缓存按会话隔离；`source.kind` 为 `dsh-comfort-by-llm-surgery`；完整契约见 [docs/surgery-operations.md](docs/surgery-operations.md)。
+- **触发方式**：`surgeryTrigger=user-only`（默认，仅用户点名）或 `proactive`（允许 Agent 主动；通过 `systemPrompt.context` 注入恒定提示，绕开 complete persona 对 section 的裁剪）。
+- **提示词自定义**：三个功能各有一份可编辑提示词（`suggestPrompt` / `optimizePrompt` / `surgeryPrompt`，空串=内置默认，单条上限 8000 字符），失焦保存或一键恢复默认；界面语言切英文时默认提示词仍保持中文，除非手动改英文。
+
+### 自动进入计划模式（enter_plan_mode）
+
+只在 `personal` preset 的 `planning` 组挂载（preset 行 `name: 'dsh-comfort/plan-auto-enter'`，与 `@deepseek-ai/dsh-plan-mode` 同级；`ctx.planMode` 在该组内隔离，profile 侧的 dsh-comfort 宿主行看不到它）。不新增独立插件包，也不修改官方 `plan-mode` / `/plan` / `exit_plan_mode`。
+
+可在设置页“简单功能 → 计划模式”内开关“自动进入计划模式”（`planAutoEnterEnabled`，默认开）；关闭或页面总开关关闭时，子入口通过设置广播即时注销 `enter_plan_mode`，执行时也兜底返回 `disabled`，无需重启 DSH。
+
+**计划模式提示词**：设置页“简单功能 → 计划模式”文本框（`planAutoEnterPrompt`，留空=内置默认，上限 8000 字符；默认文本见 `src\plan-prompt.js`）。默认只含保守的进入触发规则（复杂且需对齐多处需求 / 用户明确要求先计划 / 返工成本高；拿不准不自动进入），不含详细计划习惯。子入口以 `systemPrompt.context`（名称 `dsh-comfort:plan-auto-enter`，order 120）注入，失焦保存后下一次模型请求生效，无需重启 DSH。进入 Plan 模式后的规则：普通用户由 DSH 官方 `plan:policy` 提供；本项目 personal preset 因 `complete: true` 会裁掉该段，故由 `appendix.zh.md` A.5 指向 `Plan模式行动指南.md`；本机也可在设置页覆盖提示词。关闭自动进入开关时仍注入提示词并明确提示工具已关闭；页面总开关关闭时不注入。
+
+**不自动在侧边栏打开计划**：客户端开关（`planSuppressSidebarOpen`，默认 `false` = 保持宿主原逻辑）。开启后由 `client.plan-sidebar.js` 在 `sidebarRight.openResource` 外层拦截“无用户点击触发”的计划资源打开（`dsh-resource://plan/...` 与 `dsh-resource://plan-review/...`）；手动点击计划卡片或“查看全文”仍正常打开。
+
+工具 `enter_plan_mode` 校验顶层 Agent 的活跃 driver、人类直接轮次、当前轮无 `source.kind === 'goal'` 消息、无 active goal；已 active / pending 时返回 `already` 不重复切换。通过后调用官方 `planMode.set(agent, true)`，返回其结果（通常 `queued`，下一步生效）并提示。子 Agent、Goal Round、active goal、非人类来源与已开启时拒绝且不改状态；触发规则由上述热编辑提示词控制，进入后的计划习惯由 `Plan模式行动指南.md` 负责，preset 的 `appendix.zh.md` A.5 仅保留启用说明、指南读取与硬性边界。
 
 ### 中断继续
 
@@ -112,12 +138,16 @@ DSH 自带的 `dsh-llm-retry` 已在回合内重试 `EMPTY_RESPONSE`、`INVALID_
 
 ## 配置
 
-设置页：设置 →“多功能质量改善”。总开关一张卡片，五个功能各一张卡片，**改动即时保存**，没有保存按钮。
+设置页：设置 →“多功能质量改善”。页头右侧为总开关，下方七个切换标签（简单功能 / 会话查找 / 会话撤回 / 工作区 / 中断继续 / 上下文自压缩 / LLM 体验优化）；**改动即时保存**，没有保存按钮。
 
 | 键 | 默认 | 说明 |
 | --- | --- | --- |
 | `enabled` | `true` | 总开关。关闭只停功能动作，设置页与路由照常可用 |
 | `openNative` | `true` | 交付卡片与改动卡的右键默认应用打开（两处共用一个开关） |
+| `turnChangesEnabled` | `true` | 历史轮改动文件：旧回合改动卡的持久显示；关闭只隐藏持久卡片，已保存记录保留 |
+| `planAutoEnterEnabled` | `true` | 自动进入计划模式：注册 / 注销 `enter_plan_mode`（需 personal preset 的 planning 组加载子入口；页面总开关关闭时也停用） |
+| `planAutoEnterPrompt` | `''` | 计划模式提示词（空=内置默认短触发规则，上限 8000 字符）；控制进入频率与例外，失焦保存后热生效；进入后的习惯由 DSH 官方 `plan:policy` 或本项目行动指南负责 |
+| `planSuppressSidebarOpen` | `false` | 不自动在侧边栏打开计划（默认关 = 保持宿主原逻辑；UI 可随时开关） |
 | `findEnabled` | `true` | Ctrl+F 会话内查找 |
 | `findList` | `true` | 查找条下方显示结果列表；关掉只保留计数与上下跳转 |
 | `findListLimit` | `100` | 结果列表最多显示多少条（20–500）；超出仍可跳转 |
@@ -136,15 +166,29 @@ DSH 自带的 `dsh-llm-retry` 已在回合内重试 `EMPTY_RESPONSE`、`INVALID_
 | `continueBlacklist` | `QUOTA, ACCOUNT_QUOTA, UNKNOWN, PI_AI_ERROR` | 黑名单（仅 `blacklist` 模式生效，逗号或换行分隔，≤2000 字符） |
 | `continueMaxTokens` | `true` | 输出被长度上限截断（`max-tokens`）时也续跑 |
 | `continueMessage` | `continue` | 续跑发送的文本；只作 patch 覆盖，不在设置页显示 |
+| `llmEnabled` | `true` | LLM 体验优化总开关（原 `dsh-comfort-by-llm` 的 `enabled`）；只管推荐继续提示词与优化输入提示词，与 `enabled` 为“与”关系；不影响上下文自压缩 |
+| `suggestEnabled` | `true` | 推荐继续提示词 |
+| `suggestAuto` | `true` | 回合结束后自动生成推荐；关闭后仅手动生成 |
+| `suggestMaxChars` | `32` | 每条推荐建议字数上限（8–64）；默认提示词按该值生成，解析按该值截断 |
+| `optimizeEnabled` | `true` | 优化输入提示词 |
+| `optimizeModelSource` | `session` | 优化功能的模型来源：`session` 跟随当前会话；`configured` 指定模型 |
+| `optimizeProvider` | `''` | 优化功能指定模型的 provider（`configured` 必填） |
+| `optimizeModel` | `''` | 优化功能指定模型的 model id（`configured` 必填） |
+| `optimizeReasoningEffort` | `''` | 优化功能指定模型的推理强度；空=模型默认 |
+| `surgeryEnabled` | `true` | 启用上下文自压缩（注册 / 注销六个工具） |
+| `surgeryTrigger` | `user-only` | `user-only` 仅用户点名；`proactive` 允许 Agent 主动 |
+| `suggestPrompt` | `''` | 推荐继续提示词的追加指令（request-only 用户消息）；空=内置默认；上限 8000 字符 |
+| `optimizePrompt` | `''` | 优化输入提示词的自定义 system 提示词；空=内置默认；上限 8000 字符 |
+| `surgeryPrompt` | `''` | 上下文自压缩提示词（apply 工具说明 + 主动模式提示）；空=内置默认；上限 8000 字符 |
 
-存储位置：`~/.dsh/dsh-comfort.json`。`cordis.patch.yml` 的 `config` 是启动默认值，设置页写入的文件优先。
+存储位置：`~/.dsh/dsh-comfort.json`（合并后唯一设置文件；临时文件 + rename 原子写）。`cordis.patch.yml` 的 `config` 是启动默认值，设置页写入的文件优先。首次加载会从旧 `~/.dsh/dsh-comfort-by-llm.json` 迁移 14 个 LLM 键（原 `enabled` 映射为 `llmEnabled`，其余键沿用原名），旧文件保留原样；只补齐 `dsh-comfort.json` 尚缺的 LLM 键，不覆盖已有值。
 
 ## 路由
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | `/api/dsh-comfort/state` | `{ ok, version, settings, features, settingsPath, pinnedWorkspaces, continue }` |
-| POST | `/api/dsh-comfort/set` | 只接受已知设置键（布尔 / 范围整数 / 限长字符串）；未知键与错类型被忽略 |
+| GET | `/api/dsh-comfort/state` | `{ ok, version, settings, features, settingsPath, pinnedWorkspaces, continue, prompts, planPrompt }`；`features` 含基础功能（含 `turn-changes` / `plan-auto-enter`）与 `suggest` / `optimize` / `surgery`；`prompts` 含 `defaults` / `custom` / `effective` / `customized` / `maxChars`；`planPrompt` 含 `default` / `effective` / `customized` / `maxChars` |
+| POST | `/api/dsh-comfort/set` | 合并设置白名单（常用 + LLM 键，含三个提示词键）；未知键与错类型被忽略；先持久化成功再改内存并触发工具同步钩子 |
 | POST | `/api/dsh-comfort/rewind` | `{ sessionId, seq }`；成功返回 `prompt` 与 `hiddenTurns`，失败带 `reason`（`not-live` / `turn-not-stopped` / `marker-rejected`） |
 | GET | `/api/dsh-comfort/rewind/candidates?sessionId=` | 可撤回的用户消息（含 `turn`、`seq` 与 `messageId`） |
 | GET | `/api/dsh-comfort/rewind/cuts?sessionId=` | 已撤回的回合与起始 seq |
@@ -152,8 +196,14 @@ DSH 自带的 `dsh-llm-retry` 已在回合内重试 `EMPTY_RESPONSE`、`INVALID_
 | POST | `/api/dsh-comfort/workspace/pin` | `{ workspaceId, pinned }`；置顶或取消置顶工作区，并立即重排 |
 | POST | `/api/dsh-comfort/workspace/hold` | `{ held, ttlMs? }`；侧栏悬停期间挂起自动排序，`held:false` 解除 |
 | GET | `/api/dsh-comfort/changes?sessionId=&seq=&turn=` | 历史轮改动文件列表（插件持久化）；`seq` 为 `workspace/changes` 事件 seq，`turn` 为回合号（按 turn 取该轮最新一条，返回带 `seq`）；两者至少给一个；没有记录时 404 + `not-found` |
+| POST | `/api/dsh-comfort/llm/suggest` | `{ sessionId, force? }`；复用当前会话前缀生成推荐；找不到活会话 404 `session-not-live` |
+| POST | `/api/dsh-comfort/llm/optimize` | `{ sessionId?, text }`；优化输入提示词 |
+| GET | `/api/dsh-comfort/llm/surgery/sessions` | 列出当前 DSH 进程的活会话 |
+| POST | `/api/dsh-comfort/llm/surgery/list` | `{ sessionId }`；列出目标活会话可压缩分段 |
+| POST | `/api/dsh-comfort/llm/surgery/read` | `{ sessionId, start_seq, end_seq, offset?, max_chars? }`；分页读取候选正文并记录读取进度 |
+| POST | `/api/dsh-comfort/llm/surgery/apply` | `{ sessionId, segments:[{ start_seq, end_seq, summary, confirm, impact }], callId? }`；目标忙碌 409 |
 
-九条路由都带 `cache-control: no-store`，未捕获异常统一转 500。路由注册时显式声明 `auth: 'required'`，由宿主 WebServer 经 Connection 的 `webserver/authorize` 做来源与凭证准入（401 / 403 / 503 在进入 handler 之前拒绝）；入口 `guard` 只在旧宿主仍提供 `connection.requestRejection` 时兜底复查。`rewind/file` 只读该 `sessionId + seq` 消息里第 `index` 个文件附件，不接受任意 attachment id。
+旧前缀 `/api/dsh-comfort-by-llm/*` 保留为兼容别名：`state` / `set` 指向统一设置路由，`suggest` / `optimize` / `surgery/*` 指向对应的新 LLM 路由（共 8 条别名）。所有路由都带 `cache-control: no-store`，未捕获异常统一转 500。路由注册时显式声明 `auth: 'required'`，由宿主 WebServer 经 Connection 的 `webserver/authorize` 做来源与凭证准入（401 / 403 / 503 在进入 handler 之前拒绝）；入口 `guard` 只在旧宿主仍提供 `connection.requestRejection` 时兜底复查。`rewind/file` 只读该 `sessionId + seq` 消息里第 `index` 个文件附件，不接受任意 attachment id。
 
 ## 测试
 
@@ -163,6 +213,12 @@ node tools/test-rewind.mjs                                 # surface 计划与�
 node tools/test-archive.mjs                                # 文件归档与恢复
 node tools/test-workspace-order.mjs                        # 工作区排序与执行器
 node tools/test-interrupt-continue.mjs                     # 中断继续：错误判定、计数、重置与消息契约
+node tools/test-plan-auto-enter.mjs                        # 自动进入 Plan 模式：投影、权限校验与工具契约
+node tools/test-llm-assist.mjs                             # LLM 助手：前缀复用/解析/模型回退/缓存/超时/两条路由
+node tools/test-assist-client.mjs                          # 提示词助手 chunk：推荐条、优化、撤销与竞态
+node tools/test-surgery.mjs                                # 上下文自压缩：保护规则/分段/确认/回查/跨会话/工具契约
+node tools/test-llm-smoke.mjs                              # 合并后的设置迁移、统一路由与 LLM 装配冒烟
+node tools/test-llm-panel.mjs                              # LLM 面板 chunk 结构、渲染与挂载
 node ../../tools/test-client-render.mjs client.js          # 组件真渲染
 node ../../tools/test-locale.mjs client.js                 # 中英字典一致
 node ../../tools/check-plugin-contract.mjs                 # 插件契约
@@ -219,6 +275,10 @@ smoke-test 使用独立的临时 `DSH_HOME`，不会读写用户真实设置。
 - `aborted` 会重置该会话计数并取消待发；未命中白名单、命中黑名单或属于永不续跑的错误不续跑，计数保持。
 - 最近一次续跑记录只存在内存，DSH 重启后清空。
 - 与旧 `dsh-auto-continue` 同时启用会重复发送 continue，只保留一边。
+- 上下文自压缩的 token 数是按字符数估算（非提供方分词器），用于比较摘要是否变小与返回报告；真实计费以提供方为准。
+- 推荐继续提示词复用当前会话的派生消息、请求头工具与路由；只有请求到达时存在该会话的活 Agent/Session 才能发起，找不到返回 `session-not-live`（404）。模型固定跟随最近一次回答该会话的路由；前缀命中取决于提供方的 KV 缓存实现。
+- 上下文自压缩工具在模型工具调用中同步写入 surface 替换；跨会话只支持当前 DSH 进程的活会话（`session-not-live`），跨会话写入要求目标空闲（`target-busy`），无独立 token；`context_compact_search` 是字面、不区分大小写子串检索（不支持正则），只覆盖曾被压缩遮蔽的原文；`context_compact_original` 须在同一条压缩记录内回读；两者仅作为 Agent 工具，未提供 HTTP 路由。
+- 规范文档保护按路径识别；同一批次只要有一条受保护工具结果，同批工具调用与结果整体保留（工具配对不可拆分）。`user-only` 模式依赖工具描述约束模型不要主动调用；需要强约束时保持默认并配合用户侧规则。
 
 ## License
 

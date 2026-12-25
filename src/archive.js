@@ -15,99 +15,25 @@ import { homedir } from 'node:os'
 import { mkdir, readFile, readdir, rename, stat, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
-export const ARCHIVE_VERSION = 1
+import {
+  ARCHIVE_VERSION,
+  BLOB_NAME,
+  isInsideGitMetadata,
+  isTextBytes,
+  MAX_FILE_BYTES,
+  MAX_FILES_PER_TURN,
+  MAX_TURNS,
+  parseIndex,
+  turnKey,
+} from './archive-format.js'
 
-/** 单个文件保留的上限；更大的文件只记元数据。 */
-export const MAX_FILE_BYTES = 2 * 1024 * 1024
-
-/** 单个回合记录的文件数上限。 */
-export const MAX_FILES_PER_TURN = 200
-
-/** 跨会话保留的回合数。 */
-export const MAX_TURNS = 100
-
-const BLOB_NAME = /^[0-9a-f]{64}\.bin$/u
-
-function isRecord (value) {
-  return value !== null && typeof value === 'object' && !Array.isArray(value)
-}
+export { ARCHIVE_VERSION, isInsideGitMetadata, MAX_FILE_BYTES, MAX_FILES_PER_TURN, MAX_TURNS, turnKey }
 
 /** 归档目录；跟随 DSH_HOME，与设置文件分开。 */
 export function archiveDirectory (env = process.env) {
   const configured = typeof env?.DSH_HOME === 'string' ? env.DSH_HOME.trim() : ''
   const home = configured === '' ? join(homedir(), '.dsh') : configured
   return join(home, 'plugin-data', 'dsh-comfort')
-}
-
-export function turnKey (sessionId, turn) {
-  return `${String(sessionId)}|${String(turn)}`
-}
-
-/** `.git` 内的字节永不记录：在 Git 背后改它会破坏仓库。 */
-export function isInsideGitMetadata (path) {
-  if (typeof path !== 'string') return false
-  return /(?:^|[\\/])\.git(?:[\\/]|$)/u.test(path)
-}
-
-function normalizeFile (file) {
-  if (!isRecord(file)) return null
-  if (typeof file.path !== 'string' || file.path === '') return null
-  const blob = typeof file.blob === 'string' && BLOB_NAME.test(file.blob) ? file.blob : null
-  const reason = typeof file.reason === 'string' && file.reason !== '' ? file.reason : undefined
-  return {
-    path: file.path,
-    displayPath: typeof file.displayPath === 'string' && file.displayPath !== '' ? file.displayPath : file.path,
-    blob,
-    size: Number.isFinite(file.size) ? file.size : 0,
-    ...(reason === undefined ? {} : { reason }),
-  }
-}
-
-function normalizeTurn (value) {
-  if (!isRecord(value)) return null
-  if (typeof value.sessionId !== 'string' || value.sessionId === '') return null
-  if (!Number.isInteger(value.turn)) return null
-  const files = []
-  if (Array.isArray(value.files)) {
-    for (const raw of value.files) {
-      const file = normalizeFile(raw)
-      if (file !== null) files.push(file)
-    }
-  }
-  return {
-    sessionId: value.sessionId,
-    turn: value.turn,
-    at: Number.isFinite(value.at) ? value.at : 0,
-    files,
-  }
-}
-
-function parseIndex (raw) {
-  const empty = { version: ARCHIVE_VERSION, turns: {} }
-  if (typeof raw !== 'string' || raw === '') return empty
-  let parsed
-  try {
-    parsed = JSON.parse(raw)
-  } catch {
-    return empty
-  }
-  if (!isRecord(parsed) || parsed.version !== ARCHIVE_VERSION || !isRecord(parsed.turns)) return empty
-  const turns = {}
-  for (const [key, value] of Object.entries(parsed.turns)) {
-    const turn = normalizeTurn(value)
-    if (turn !== null) turns[key] = turn
-  }
-  return { version: ARCHIVE_VERSION, turns }
-}
-
-function isTextBytes (bytes) {
-  if (bytes.includes(0)) return false
-  try {
-    new TextDecoder('utf-8', { fatal: true }).decode(bytes)
-    return true
-  } catch {
-    return false
-  }
 }
 
 /**

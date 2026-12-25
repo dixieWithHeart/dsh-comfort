@@ -10,9 +10,26 @@
         enabled: true
         # 功能：交付卡片与改动卡统一右键，用系统默认应用打开原文件。
         openNative: true
+        # 历史轮改动文件：DSH 重启 / 会话重开后补显旧轮改动卡（只控制显示）。
+        turnChangesEnabled: true
+        # 自动进入计划模式：personal preset 的 planning 组加载本插件子入口时注册 enter_plan_mode。
+        planAutoEnterEnabled: true
+        # 计划模式提示词（空串 = 内置默认短触发规则；只控制进入频率与例外，进入后的习惯见官方 plan:policy / 本项目行动指南）。
+        planAutoEnterPrompt: ''
+        # 不自动在侧边栏打开计划（false = 保持宿主原逻辑）。
+        planSuppressSidebarOpen: false
         # 会话内查找：Ctrl+F 打开查找条，只搜当前会话的消息流。
         findEnabled: true
         # 会话撤回：用户消息行常显 ↶ 按钮。
         rewindEnabled: true
         # 撤回时是否恢复该回合改过的文本文件（默认关，误恢复风险高）。
         rewindRestoreFiles: false
+        # ── LLM 体验优化（原 dsh-comfort-by-llm，2026-12-24 并入）──
+        # 原 LLM 总开关 enabled 改名 llmEnabled；与上面的总开关 enabled 是"与"关系。
+        llmEnabled: true
+        suggestEnabled: true
+        suggestAuto: true
+        optimizeEnabled: true
+        surgeryEnabled: true
+        # user-only=仅用户点名；proactive=允许 Agent 主动压缩
+        surgeryTrigger: user-only

@@ -15,6 +15,11 @@ import os from 'node:os'
 import path from 'node:path'
 
 import { SETTINGS_FILENAME, DEFAULTS, NUMBER_LIMITS, STRING_LIMITS, STRING_CHOICES } from './constants.js'
+import {
+  DEFAULTS as LLM_DEFAULTS,
+  LEGACY_MODEL_KEY_MAP,
+  LEGACY_LLM_SETTINGS_FILENAME,
+} from './llm/constants.js'
 
 /**
  * 模块加载即校验：每个整数 / 字符串默认值都必须有范围或上限。
@@ -38,6 +43,94 @@ for (const [key, choices] of Object.entries(STRING_CHOICES)) {
 export function settingsPath () {
   const home = process.env.DSH_HOME || path.join(os.homedir(), '.dsh')
   return path.join(home, SETTINGS_FILENAME)
+}
+
+/** 读取当前持久化设置原文（不做补全 / 迁移）；文件缺失或损坏时返回 null。 */
+export function readSavedSettings () {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(settingsPath(), 'utf8'))
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null
+  } catch {
+    return null
+  }
+}
+
+const settingsListeners = new Set()
+let latestKnownSettings = null
+
+/** 订阅设置变更（同一进程内主插件与 preset 子入口共享）；返回取消订阅函数。 */
+export function subscribeSettings (listener) {
+  if (typeof listener !== 'function') return () => {}
+  settingsListeners.add(listener)
+  return () => { settingsListeners.delete(listener) }
+}
+
+/** 主插件最近一次发布的有效设置（含 patch 默认值）；尚未发布时返回 null。 */
+export function latestKnownSettingsSnapshot () {
+  return latestKnownSettings
+}
+
+/** 主插件保存设置后广播；单个监听者异常不影响其他监听者。 */
+export function notifySettingsChanged (next) {
+  if (next && typeof next === 'object') latestKnownSettings = next
+  for (const listener of [...settingsListeners]) {
+    try { listener(next) } catch { /* 监听者异常不影响其他监听者 */ }
+  }
+}
+
+function legacyLlmSettingsPath () {
+  const home = process.env.DSH_HOME || path.join(os.homedir(), '.dsh')
+  return path.join(home, LEGACY_LLM_SETTINGS_FILENAME)
+}
+
+const LLM_KEYS = Object.keys(LLM_DEFAULTS)
+
+/** 0.8.0 之前的共用模型键（assist*）映射到优化功能的独立键；旧键随后由 sanitize 过滤掉。 */
+function migrateSharedModelKeys (raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return raw
+  let out = raw
+  for (const [legacyKey, targets] of Object.entries(LEGACY_MODEL_KEY_MAP)) {
+    if (!Object.hasOwn(raw, legacyKey)) continue
+    for (const target of targets) {
+      if (Object.hasOwn(raw, target)) continue
+      if (out === raw) out = { ...raw }
+      out[target] = raw[legacyKey]
+    }
+  }
+  return out
+}
+
+/**
+ * 首次加载合并插件时，把原 `dsh-comfort-by-llm.json` 的 14 个 LLM 设置并入
+ * `dsh-comfort.json`：原总开关 `enabled` 映射为 `llmEnabled`，其余键沿用原名；
+ * 只补齐当前文件缺少的 LLM 键，不覆盖已存在值。旧文件保留原样供回退。
+ */
+function mergeLegacyLlmSettings (raw) {
+  const current = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}
+  if (LLM_KEYS.every((key) => Object.hasOwn(current, key))) return { value: current, migrated: false }
+  try {
+    const file = legacyLlmSettingsPath()
+    if (!fs.existsSync(file)) return { value: current, migrated: false }
+    const parsed = JSON.parse(fs.readFileSync(file, 'utf8'))
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return { value: current, migrated: false }
+    const legacy = migrateSharedModelKeys(parsed)
+    let out = current
+    let migrated = false
+    const fill = (key, value) => {
+      if (value === undefined || Object.hasOwn(out, key)) return
+      if (out === current) out = { ...current }
+      out[key] = value
+      migrated = true
+    }
+    if (Object.hasOwn(legacy, 'enabled')) fill('llmEnabled', legacy.enabled)
+    for (const key of LLM_KEYS) {
+      if (key === 'llmEnabled') continue
+      if (Object.hasOwn(legacy, key)) fill(key, legacy[key])
+    }
+    return { value: out, migrated }
+  } catch (e) {
+    return { value: current, migrated: false, error: e }
+  }
 }
 
 /** 用 base 兜底，只覆盖 raw 里合法且已知的字段（布尔按布尔校验，数值按范围校验）。 */
@@ -75,7 +168,8 @@ export function sanitize (raw, base) {
  */
 function migrate (raw, defaults) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return raw
-  const next = { ...raw }
+  const normalized = migrateSharedModelKeys(raw)
+  const next = { ...normalized }
   if (typeof raw.contextMenuOpen === 'boolean') {
     next.openNative = raw.openNative !== false && raw.contextMenuOpen !== false
   }
@@ -114,10 +208,21 @@ function migrate (raw, defaults) {
 export function loadSettings (log, defaults) {
   try {
     const file = settingsPath()
-    if (!fs.existsSync(file)) return { ...defaults }
+    if (!fs.existsSync(file)) {
+      const legacy = mergeLegacyLlmSettings({})
+      if (legacy.error) log.warn(`legacy LLM settings migration failed: ${legacy.error && legacy.error.message ? legacy.error.message : legacy.error}`)
+      const next = sanitize(legacy.value, defaults)
+      // 有旧 LLM 设置可迁移时落盘新文件；否则保持首次运行不创建文件的旧行为
+      if (legacy.migrated) saveSettings(log, next)
+      return next
+    }
     const parsed = JSON.parse(fs.readFileSync(file, 'utf8'))
-    const next = sanitize(migrate(parsed, defaults), defaults)
-    // 旧结构（含已移除的键 / 缺新键）在启动时写回，避免每次靠默认值兜底
+    const normalized = migrate(parsed, defaults)
+    const legacy = mergeLegacyLlmSettings(normalized)
+    if (legacy.error) log.warn(`legacy LLM settings migration failed: ${legacy.error && legacy.error.message ? legacy.error.message : legacy.error}`)
+    if (legacy.migrated) log.info(`migrated LLM settings from ${LEGACY_LLM_SETTINGS_FILENAME}`)
+    const next = sanitize(legacy.value, defaults)
+    // 旧结构（含已移除的键 / 缺新键 / 新并入的 LLM 键）在启动时写回，避免每次靠默认值兜底
     if (JSON.stringify(parsed) !== JSON.stringify(next)) saveSettings(log, next)
     return next
   } catch (e) {

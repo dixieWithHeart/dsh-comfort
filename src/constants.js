@@ -1,17 +1,26 @@
 /**
- * 插件的全部常量与默认值。
+ * 插件的全部常量与默认值（含并入的 LLM 段）。
  *
  * DEFAULTS / NUMBER_LIMITS / STRING_LIMITS / STRING_CHOICES 定义配置契约：
  * 设置页、路由、客户端开关三处都从这里取，新增功能时先加配置键，再加功能元数据。
+ * LLM 段的默认值与范围来自 `./llm/constants.js`（原 `dsh-comfort-by-llm` 插件）。
  */
 
-export const VERSION = '0.23.2'
+import {
+  DEFAULTS as LLM_DEFAULTS,
+  NUMBER_LIMITS as LLM_NUMBER_LIMITS,
+  STRING_LIMITS as LLM_STRING_LIMITS,
+  STRING_CHOICES as LLM_STRING_CHOICES,
+} from './llm/constants.js'
+import { PLAN_PROMPT_MAX_CHARS } from './plan-prompt.js'
+
+export const VERSION = '0.29.1'
 
 /** 用户设置的落盘文件名（在 $DSH_HOME 下）。 */
 export const SETTINGS_FILENAME = 'dsh-comfort.json'
 
-/** POST /set 的请求体上限，防手滑提交大对象。 */
-export const MAX_BODY_BYTES = 16384
+/** POST /set 的请求体上限：需容纳 3 条提示词（每条上限 8000 字符）与满批压缩摘要。 */
+export const MAX_BODY_BYTES = 524288
 
 /** 白名单默认：临时故障（宿主自带重试耗尽后仍失败时兜底续跑）。 */
 export const CONTINUE_WHITELIST_DEFAULT = 'TIMEOUT, RATE_LIMIT, SERVER, TRANSPORT, EMPTY_RESPONSE, STREAM_CLOSED'
@@ -19,10 +28,18 @@ export const CONTINUE_WHITELIST_DEFAULT = 'TIMEOUT, RATE_LIMIT, SERVER, TRANSPOR
 /** 黑名单默认：已知终态 / 可疑错误，默认不续跑；可手动从名单移除后放开。 */
 export const CONTINUE_BLACKLIST_DEFAULT = 'QUOTA, ACCOUNT_QUOTA, UNKNOWN, PI_AI_ERROR'
 
-/** 启动默认值。Host 行（cordis.patch.yml）的 config 会覆盖它。 */
-export const DEFAULTS = {
+/** 基础功能启动默认值。Host 行（cordis.patch.yml）的 config 会覆盖它。 */
+const BASE_DEFAULTS = {
   enabled: true,
   openNative: true,
+  /** 历史轮改动文件：旧回合改动卡的持久补显（只控制显示，已落盘记录保留）。 */
+  turnChangesEnabled: true,
+  /** 自动进入计划模式：personal preset 的 plan-auto-enter 子入口是否注册 enter_plan_mode 工具。 */
+  planAutoEnterEnabled: true,
+  /** 计划模式提示词：空串 = 内置默认（保守短触发规则，只控制自动进入频率与例外）。 */
+  planAutoEnterPrompt: '',
+  /** 不自动在侧边栏打开计划：客户端行为，默认关闭 = 保持宿主原逻辑。 */
+  planSuppressSidebarOpen: false,
   findEnabled: true,
   findList: true,
   findListLimit: 100,
@@ -51,28 +68,50 @@ export const DEFAULTS = {
   continueMessage: 'continue',
 }
 
+/** 合并默认值：基础功能 + LLM 体验优化（`llmEnabled` 等）。 */
+export const DEFAULTS = {
+  ...BASE_DEFAULTS,
+  ...LLM_DEFAULTS,
+}
+
 /**
  * 数值型配置的合法范围。设置页滑条与后端校验共用同一份，
  * 避免出现“页面能滑到 300，服务端却拒绝”的错位。
  */
-export const NUMBER_LIMITS = {
+const BASE_NUMBER_LIMITS = {
   rewindMaxFileMB: { min: 1, max: 256 },
   findListLimit: { min: 20, max: 500 },
   findContextChars: { min: 20, max: 200 },
   continueMaxRetries: { min: 1, max: 100 },
 }
 
+export const NUMBER_LIMITS = {
+  ...BASE_NUMBER_LIMITS,
+  ...LLM_NUMBER_LIMITS,
+}
+
 /** 字符串型配置的长度上限；与数字键一样，缺上限会在模块加载时报错。 */
-export const STRING_LIMITS = {
+const BASE_STRING_LIMITS = {
   continueFilterMode: 16,
   continueWhitelist: 2000,
   continueBlacklist: 2000,
   continueMessage: 200,
+  planAutoEnterPrompt: PLAN_PROMPT_MAX_CHARS,
+}
+
+export const STRING_LIMITS = {
+  ...BASE_STRING_LIMITS,
+  ...LLM_STRING_LIMITS,
 }
 
 /** 字符串枚举键：只接受列出的取值；其余由 sanitize 丢弃、resolveOptions 拒绝。 */
-export const STRING_CHOICES = {
+const BASE_STRING_CHOICES = {
   continueFilterMode: ['whitelist', 'blacklist'],
+}
+
+export const STRING_CHOICES = {
+  ...BASE_STRING_CHOICES,
+  ...LLM_STRING_CHOICES,
 }
 
 /**
@@ -85,6 +124,8 @@ export const STRING_CHOICES = {
  */
 export const FEATURES = [
   { id: 'open-native', settingsKey: 'openNative' },
+  { id: 'turn-changes', settingsKey: 'turnChangesEnabled' },
+  { id: 'plan-auto-enter', settingsKey: 'planAutoEnterEnabled' },
   { id: 'find', settingsKey: 'findEnabled' },
   { id: 'rewind', settingsKey: 'rewindEnabled' },
   { id: 'rewind-restore', settingsKey: 'rewindRestoreFiles' },
@@ -95,7 +136,7 @@ export const FEATURES = [
 /**
  * 每个功能此刻是否生效。
  * 总开关与功能开关是“与”关系：关掉总开关时全部停用，但设置页仍可打开。
- * @param {{ enabled: boolean, openNative: boolean, findEnabled: boolean, rewindEnabled: boolean, rewindRestoreFiles: boolean, autoOrderWorkspaces: boolean, continueEnabled: boolean }} settings
+ * @param {{ enabled: boolean, openNative: boolean, turnChangesEnabled: boolean, planAutoEnterEnabled: boolean, findEnabled: boolean, rewindEnabled: boolean, rewindRestoreFiles: boolean, autoOrderWorkspaces: boolean, continueEnabled: boolean }} settings
  * @returns {Record<string, boolean>}
  */
 export function featureState (settings) {

@@ -1,21 +1,27 @@
 {
   "name": "dsh-comfort",
-  "version": "0.23.2",
+  "version": "0.29.1",
   "type": "module",
-  "description": "把日常操作里最费手的事收进一个插件：右键交付卡片或改动卡用系统默认程序打开、Ctrl+F 会话内查找、用户消息 ↶ 撤回、工作区自动排序与历史轮改动文件、回合中断后自动继续",
+  "description": "把日常操作里最费手的事收进一个插件：右键打开原文件、会话内查找、消息撤回、工作区排序、中断继续，以及 LLM 体验优化（推荐继续提示词、优化输入提示词、上下文自压缩）",
   "exports": {
     ".": "./index.js",
+    "./plan-auto-enter": "./plan-auto-enter.js",
     "./client": "./client.js",
     "./locale/*.json": "./locale/*.json",
     "./icon": "./icon.svg"
   },
   "files": [
     "index.js",
+    "plan-auto-enter.js",
     "src",
     "client.js",
     "client.find.js",
     "client.rewind.js",
     "client.turn-changes.js",
+    "client.plan-sidebar.js",
+    "client.llm.js",
+    "client.llm-assist.js",
+    "docs",
     "cordis.patch.yml",
     "locale/*.json",
     "icon.svg",
@@ -63,6 +69,8 @@
     "find-in-conversation",
     "session-rewind",
     "open-with-default-app",
-    "auto-continue"
+    "auto-continue",
+    "llm",
+    "context-compaction"
   ]
 }

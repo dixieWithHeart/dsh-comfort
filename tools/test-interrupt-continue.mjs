@@ -14,9 +14,9 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 const HERE = dirname(fileURLToPath(import.meta.url))
 const ROOT = join(HERE, '..')
 
+const { CONTINUE_SOURCE_KIND, createInterruptContinue } =
+  await import(pathToFileURL(join(ROOT, 'src', 'interrupt-continue.js')).href)
 const {
-  CONTINUE_SOURCE_KIND,
-  createInterruptContinue,
   normalizeErrorCodes,
   collectErrorCodes,
   isRetryableError,
@@ -28,7 +28,7 @@ const {
   formatFailureCode,
   retryDelayMs,
   MAX_CUSTOM_ERROR_CODES,
-} = await import(pathToFileURL(join(ROOT, 'src', 'interrupt-continue.js')).href)
+} = await import(pathToFileURL(join(ROOT, 'src', 'interrupt-policy.js')).href)
 const { DEFAULTS, FEATURES, featureState, STRING_LIMITS, NUMBER_LIMITS, STRING_CHOICES, VERSION } =
   await import(pathToFileURL(join(ROOT, 'src', 'constants.js')).href)
 const { sanitize, resolveOptions } = await import(pathToFileURL(join(ROOT, 'src', 'settings.js')).href)

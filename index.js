@@ -15,7 +15,7 @@
  */
 
 import { VERSION, featureState } from './src/constants.js'
-import { resolveOptions, loadSettings, saveSettings, settingsPath } from './src/settings.js'
+import { resolveOptions, loadSettings, saveSettings, settingsPath, notifySettingsChanged } from './src/settings.js'
 import { createArchive } from './src/archive.js'
 import { createCapture } from './src/capture.js'
 import { createRewind } from './src/rewind.js'
@@ -25,15 +25,20 @@ import { restoreTurn } from './src/restore.js'
 import { createRoutes } from './src/routes.js'
 import { createTurnChanges } from './src/turn-changes.js'
 import { createInterruptContinue } from './src/interrupt-continue.js'
+import { createLlmHost } from './src/llm/host.js'
+import { createLlmRoutes } from './src/llm/routes.js'
+import { featureState as llmFeatureState } from './src/llm/constants.js'
+import { promptSummary } from './src/llm/prompts.js'
+import { planPromptSummary } from './src/plan-prompt.js'
 
 /** Loader identity for this plugin entry. 与 patch 行 id 一致。 */
 export const name = 'dsh-comfort'
 
 /**
- * 宿主侧没有硬依赖：交互入口在浏览器半区，宿主侧只做可选的文件快照与附件读取
- * （`ctx.get` 读不到时逐项降级）。显式声明空数组，是为了让“有没有依赖”在入口可见（契约 C03）。
+ * LLM 体验优化并入后，宿主侧需要等待 tools / systemPrompt 服务 active 才注册工具与提示；
+ * 其余服务（agents / sessions / llm / webServer 等）仍按可选服务现读、逐项降级。
  */
-export const inject = []
+export const inject = ['tools', 'systemPrompt']
 
 export function apply (ctx, config) {
   const log = ctx.logger('dsh-comfort')
@@ -43,6 +48,7 @@ export function apply (ctx, config) {
   let settings = { ...options }
   ctx.effect(() => {
     settings = loadSettings(log, options)
+    notifySettingsChanged(settings)
     if (!settings.enabled) log.info('disabled by saved settings')
     return () => {}
   }, 'dsh-comfort-settings')
@@ -63,10 +69,15 @@ export function apply (ctx, config) {
 
   /** 设置页展示用：每个功能此刻是否生效 + 存储路径 + 续跑计数。 */
   const summary = () => ({
-    features: featureState(settings),
+    features: { ...featureState(settings), ...llmFeatureState(settings) },
     settingsPath: settingsPath(),
+    prompts: promptSummary(settings),
+    planPrompt: planPromptSummary(settings),
     continue: interruptContinue.state(),
   })
+
+  /** LLM 体验优化宿主侧：推荐 / 优化辅助调用、上下文自压缩工具与主动模式提示。 */
+  const llmHost = createLlmHost(ctx, { getSettings: () => settings, log })
 
   /** 撤回能力：agents / sessions / sessionQuery / attachments 都按可选服务读取。 */
   const rewind = createRewind({
@@ -123,20 +134,27 @@ export function apply (ctx, config) {
         return
       }
       wctx.effect(() => {
-        const routes = createRoutes({
-          getSettings: () => settings,
-          setSettings: (next) => { settings = next },
-          persist: (next) => saveSettings(log, next),
-          summary,
-          rewind,
-          changes: (sessionId, seq, turn) => turnChanges.list(sessionId, seq, turn),
-          restoreTurn: (sessionId, turn) => restoreTurn({ archive, sessionId, turn, log }),
-          pins,
-          workspaceHold: (held, ttlMs) => workspaceOrder.setHeld(held, ttlMs),
-          // 置顶是显式动作：即使自动排序关闭，也要立即把它移到最前
-          reorder: () => workspaceOrder.reorderNow(true),
-          log,
-        })
+        const routes = [
+          ...createRoutes({
+            getSettings: () => settings,
+            setSettings: (next) => { settings = next },
+            persist: (next) => saveSettings(log, next),
+            summary,
+            rewind,
+            changes: (sessionId, seq, turn) => turnChanges.list(sessionId, seq, turn),
+            restoreTurn: (sessionId, turn) => restoreTurn({ archive, sessionId, turn, log }),
+            pins,
+            workspaceHold: (held, ttlMs) => workspaceOrder.setHeld(held, ttlMs),
+            // 置顶是显式动作：即使自动排序关闭，也要立即把它移到最前
+            reorder: () => workspaceOrder.reorderNow(true),
+            onSettingsChange: (next) => {
+              llmHost.syncSurgeryTools()
+              notifySettingsChanged(next)
+            },
+            log,
+          }),
+          ...createLlmRoutes({ assist: llmHost.llmAssist, surgery: llmHost.surgeryService, log }),
+        ]
         /**
          * 连接准入（0.3.0 实测）：路由注册时显式声明 `auth: 'required'`，宿主 WebServer
          * 按默认/声明策略经 Connection 的 `webserver/authorize` 做来源校验与凭证校验，

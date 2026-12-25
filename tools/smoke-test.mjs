@@ -56,7 +56,7 @@ check('client inject 含 workspace-files（desktopFiles）', () =>
 check('client inject 含 locale 包', () =>
   assert.ok(pkg.dsh.client.inject.includes('@deepseek-ai/dsh-client-locale')))
 check('files 白名单含运行所需文件', () => {
-  for (const name of ['index.js', 'src', 'client.js', 'cordis.patch.yml', 'locale/*.json', 'icon.svg']) {
+  for (const name of ['index.js', 'plan-auto-enter.js', 'src', 'client.js', 'client.llm.js', 'client.llm-assist.js', 'docs', 'cordis.patch.yml', 'locale/*.json', 'icon.svg']) {
     assert.ok(pkg.files.includes(name), `files 缺 ${name}`)
   }
 })
@@ -94,6 +94,10 @@ check('默认值键集齐全', () =>
   assert.deepEqual(DEFAULTS, {
     enabled: true,
     openNative: true,
+    turnChangesEnabled: true,
+    planAutoEnterEnabled: true,
+    planAutoEnterPrompt: '',
+    planSuppressSidebarOpen: false,
     findEnabled: true,
     findList: true,
     findListLimit: 100,
@@ -112,11 +116,29 @@ check('默认值键集齐全', () =>
     continueBlacklist: 'QUOTA, ACCOUNT_QUOTA, UNKNOWN, PI_AI_ERROR',
     continueMaxTokens: true,
     continueMessage: 'continue',
+    llmEnabled: true,
+    suggestEnabled: true,
+    suggestAuto: true,
+    suggestMaxChars: 32,
+    optimizeEnabled: true,
+    optimizeModelSource: 'session',
+    optimizeProvider: '',
+    optimizeModel: '',
+    optimizeReasoningEffort: '',
+    surgeryEnabled: true,
+    surgeryTrigger: 'user-only',
+    suggestPrompt: '',
+    optimizePrompt: '',
+    surgeryPrompt: '',
   }))
 check('sanitize 接受已知布尔键', () => {
   const allOff = {
     enabled: false,
     openNative: false,
+    turnChangesEnabled: false,
+    planAutoEnterEnabled: false,
+    planAutoEnterPrompt: '自定义计划提示词',
+    planSuppressSidebarOpen: true,
     findEnabled: false,
     findList: false,
     findListLimit: 200,
@@ -135,6 +157,20 @@ check('sanitize 接受已知布尔键', () => {
     continueBlacklist: 'quota',
     continueMaxTokens: false,
     continueMessage: 'keep going',
+    llmEnabled: false,
+    suggestEnabled: false,
+    suggestAuto: false,
+    suggestMaxChars: 48,
+    optimizeEnabled: false,
+    optimizeModelSource: 'configured',
+    optimizeProvider: 'p',
+    optimizeModel: 'm',
+    optimizeReasoningEffort: 'high',
+    surgeryEnabled: false,
+    surgeryTrigger: 'proactive',
+    suggestPrompt: 's',
+    optimizePrompt: 'o',
+    surgeryPrompt: 'u',
   }
   const next = sanitize(allOff, DEFAULTS)
   assert.deepEqual(next, allOff)
@@ -189,7 +225,7 @@ let applyError = null
 try { apply(ctx, undefined) } catch (error) { applyError = error }
 check('apply 在 mock ctx 下不抛错', () => assert.equal(applyError, null))
 
-check('注册了九条路由', () => assert.equal(registered.length, 9))
+check('注册了合并后的全部路由', () => assert.equal(registered.length, 23))
 check('路由显式声明 auth required', () => {
   for (const route of registered) {
     assert.equal(route.auth, 'required', `route ${route.path} 缺 auth: required`)
@@ -197,7 +233,21 @@ check('路由显式声明 auth required', () => {
 })
 check('路由路径符合前缀约定', () => {
   assert.deepEqual(registered.map((r) => r.path).sort(), [
+    '/api/dsh-comfort-by-llm/optimize',
+    '/api/dsh-comfort-by-llm/set',
+    '/api/dsh-comfort-by-llm/state',
+    '/api/dsh-comfort-by-llm/suggest',
+    '/api/dsh-comfort-by-llm/surgery/apply',
+    '/api/dsh-comfort-by-llm/surgery/list',
+    '/api/dsh-comfort-by-llm/surgery/read',
+    '/api/dsh-comfort-by-llm/surgery/sessions',
     '/api/dsh-comfort/changes',
+    '/api/dsh-comfort/llm/optimize',
+    '/api/dsh-comfort/llm/suggest',
+    '/api/dsh-comfort/llm/surgery/apply',
+    '/api/dsh-comfort/llm/surgery/list',
+    '/api/dsh-comfort/llm/surgery/read',
+    '/api/dsh-comfort/llm/surgery/sessions',
     '/api/dsh-comfort/rewind',
     '/api/dsh-comfort/rewind/candidates',
     '/api/dsh-comfort/rewind/cuts',
@@ -206,7 +256,7 @@ check('路由路径符合前缀约定', () => {
     '/api/dsh-comfort/state',
     '/api/dsh-comfort/workspace/hold',
     '/api/dsh-comfort/workspace/pin',
-  ])
+  ].sort())
 })
 
 // ── 历史改动摘要（宿主侧持久化）────────────────────────────────────────
@@ -332,9 +382,25 @@ const stateRes = await call('/api/dsh-comfort/state', 'GET')
 check('GET state 返回 200', () => assert.equal(stateRes.status, 200))
 check('GET state 带 version', () => assert.equal(stateRes.json.version, pkg.version))
 check('GET state 带 settingsPath', () => assert.equal(stateRes.json.settingsPath, settingsPath()))
+check('GET state 带计划模式提示词摘要', () => {
+  const planPrompt = stateRes.json.planPrompt
+  assert.equal(typeof planPrompt.default, 'string'), '缺默认计划提示词'
+  assert.ok(planPrompt.default.includes('enter_plan_mode'), '默认计划提示词未覆盖 enter_plan_mode')
+  assert.ok(planPrompt.default.includes('返工成本高'), '默认计划提示词缺返工成本条件')
+  assert.equal(planPrompt.default.includes('exit_plan_mode'), false, '默认提示词不应包含进入后的计划写法')
+  assert.equal(planPrompt.default.includes('Plan模式行动指南'), false, '默认提示词不应包含本机工程化指南')
+  assert.equal(planPrompt.effective, planPrompt.default)
+  assert.equal(planPrompt.customized, false)
+  assert.equal(planPrompt.maxChars, 8000)
+})
 check('GET state 带功能生效状态', () =>
   assert.deepEqual(stateRes.json.features, {
+    suggest: true,
+    optimize: true,
+    surgery: true,
     'open-native': true,
+    'turn-changes': true,
+    'plan-auto-enter': true,
     find: true,
     rewind: true,
     'rewind-restore': false,
@@ -400,7 +466,12 @@ const offRes = await call('/api/dsh-comfort/set', 'POST', JSON.stringify({ openN
 check('POST set 返回 changed=true', () => assert.equal(offRes.json.changed, true))
 check('POST set 后功能状态变化', () =>
   assert.deepEqual(offRes.json.features, {
+    suggest: true,
+    optimize: true,
+    surgery: true,
     'open-native': false,
+    'turn-changes': true,
+    'plan-auto-enter': true,
     find: true,
     rewind: true,
     'rewind-restore': false,
@@ -440,7 +511,12 @@ check('未知键不改变设置', () => {
 const masterOff = await call('/api/dsh-comfort/set', 'POST', JSON.stringify({ enabled: false, openNative: true }))
 check('总开关关闭时功能全部停用', () =>
   assert.deepEqual(masterOff.json.features, {
+    suggest: false,
+    optimize: false,
+    surgery: false,
     'open-native': false,
+    'turn-changes': false,
+    'plan-auto-enter': false,
     find: false,
     rewind: false,
     'rewind-restore': false,
@@ -464,7 +540,7 @@ check('非法 JSON 返回 400 且带 ok:false', () => {
 const wrongMethod = await call('/api/dsh-comfort/set', 'GET')
 check('GET set 返回 405', () => assert.equal(wrongMethod.status, 405))
 
-const tooBig = await call('/api/dsh-comfort/set', 'POST', 'x'.repeat(17000))
+const tooBig = await call('/api/dsh-comfort/set', 'POST', 'x'.repeat(524289))
 check('超大请求体返回 413', () => assert.equal(tooBig.status, 413))
 
 // ── 连接准入（D36）：入口 guard 统一调用宿主 connection.requestRejection ──
@@ -870,13 +946,53 @@ check('设置页提供中断继续卡片', () => {
   assert.ok(src.includes('continueMaxTokens'), '缺少截断续跑开关')
   assert.ok(src.includes('feature.continue.last'), '缺少最近一次续跑显示')
 })
+check('设置页使用页头标签栏切换 7 个功能标签', () => {
+  assert.ok(src.includes('const TAB_BAR ='), '缺少标签栏样式')
+  assert.ok(src.includes('function TabBar ('), '缺少 TabBar 组件')
+  assert.ok(src.includes("role: 'tablist'") && src.includes("role: 'tab'") && src.includes("role: 'tabpanel'"), '标签栏缺少 ARIA 语义')
+  assert.ok(src.includes("'aria-selected'") && src.includes("'aria-controls'"), '标签栏缺少选中或关联属性')
+  for (const key of ['tab.simple', 'tab.find', 'tab.rewind', 'tab.workspace', 'tab.continue', 'tab.surgery', 'tab.llm']) {
+    assert.ok(src.includes(`'${key}'`), `缺少标签文案 ${key}`)
+  }
+  for (const id of ['simple', 'find', 'rewind', 'workspace-order', 'interrupt-continue', 'surgery', 'llm']) {
+    assert.ok(src.includes(`tabPanel('${id}'`), `缺少标签面板 ${id}`)
+  }
+  assert.ok(src.includes("featureCard('turn-changes')"), '简单功能标签缺历史轮改动卡')
+  assert.ok(src.includes("title: t('planMode.cardTitle')") && src.includes("featureToggle('planAutoEnterEnabled'"), '简单功能标签缺计划模式卡')
+  assert.ok(src.includes("featureToggle('planSuppressSidebarOpen'"), '缺不自动在侧边栏打开计划开关')
+  assert.ok(src.includes("'data-comfort-plan-prompt'") && src.includes('maxLength: planPromptMax'), '缺计划模式提示词文本框')
+  assert.ok(src.includes('planPrompt: j.planPrompt') && src.includes("planMode.promptReset"), '客户端未同步提示词摘要或恢复默认')
+  assert.ok(src.includes("h(llmPanel.Component, { view: 'surgery' })") && src.includes("h(llmPanel.Component, { view: 'llm' })"), 'LLM 面板未按视图拆分')
+  assert.ok(src.includes('toggle: h(Inline'), '总开关未移到页头')
+  assert.ok(src.includes('ensureSettingsStyle()'), '标签 hover 样式未注入')
+  assert.equal(src.includes('FEATURE_GRID'), false, '旧两列网格残留')
+})
+check('历史轮改动文件开关接到显示门控', () => {
+  const tail = read('client.turn-changes.js')
+  assert.ok(tail.includes("featureOn('turn-changes')"), '持久改动卡未读取显示开关')
+  assert.ok(tail.includes('props.subscribe'), '未订阅设置变化，开关不能即时生效')
+  assert.ok(tail.includes('if (!enabled) return null'), '开关关闭时未隐藏持久改动卡')
+  assert.ok(src.includes("mod.mount(ctx, { t, featureOn, subscribe: subscribeState })"), '主客户端未向改动卡 chunk 传开关与订阅')
+  for (const key of ['turnChangesEnabled', 'planAutoEnterEnabled']) {
+    assert.ok(src.includes(key), `主客户端缺设置键 ${key}`)
+    assert.ok(DEFAULTS[key] === true, `${key} 默认值应为 true`)
+  }
+})
+check('不自动在侧边栏打开计划开关接到守卫 chunk', () => {
+  const guard = read('client.plan-sidebar.js')
+  assert.ok(guard.includes("dsh-resource://plan/") && guard.includes("dsh-resource://plan-review/"), '守卫未限定计划资源地址')
+  assert.ok(guard.includes('planSuppressSidebarOpen'), '守卫未读取 settings 开关')
+  assert.ok(guard.includes("addEventListener('click'") && guard.includes('userInitiated'), '守卫未区分手动点击与自动打开')
+  assert.ok(guard.includes('sidebarRight') && guard.includes('openResource'), '守卫未接入 sidebarRight.openResource')
+  assert.ok(src.includes("require.async('./client.plan-sidebar.js')"), '主客户端未加载计划侧栏守卫')
+})
 check('客户端文件均可编译', () => {
-  for (const file of ['client.js', 'client.find.js', 'client.rewind.js', 'client.turn-changes.js']) {
+  for (const file of ['client.js', 'client.find.js', 'client.rewind.js', 'client.turn-changes.js', 'client.plan-sidebar.js']) {
     assert.doesNotThrow(() => new vm.Script(read(file), { filename: file }), `${file} 语法错误`)
   }
 })
 check('文件回读路由带同源校验', () => {
-  const routes = read('src/routes.js')
+  const routes = read('src/routes-rewind.js')
   const start = routes.indexOf("path: '/api/dsh-comfort/rewind/file'")
   assert.ok(start > 0, '缺少 file 路由')
   assert.ok(routes.slice(start, start + 600).includes('requireSameOrigin'), 'file 路由缺同源校验')
