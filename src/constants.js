@@ -13,8 +13,11 @@ import {
   STRING_CHOICES as LLM_STRING_CHOICES,
 } from './llm/constants.js'
 import { PLAN_PROMPT_MAX_CHARS } from './plan-prompt.js'
+import { DEFAULTS as NOTIFY_OPTIONS, settingsFromOptions as notifySettingsFromOptions } from './notify/host.js'
+import { DEFAULTS as TITLE_DEFAULTS } from './title/constants.js'
+import { DEFAULTS as CONDITIONAL_DEFAULTS } from './conditional/constants.js'
 
-export const VERSION = '0.29.1'
+export { VERSION } from './version.js'
 
 /** 用户设置的落盘文件名（在 $DSH_HOME 下）。 */
 export const SETTINGS_FILENAME = 'dsh-comfort.json'
@@ -68,10 +71,16 @@ const BASE_DEFAULTS = {
   continueMessage: 'continue',
 }
 
-/** 合并默认值：基础功能 + LLM 体验优化（`llmEnabled` 等）。 */
+/** 提示音（原 dsh-notify-chime）在统一设置里的默认值：只含设置页可见字段。 */
+const NOTIFY_DEFAULTS = notifySettingsFromOptions(NOTIFY_OPTIONS)
+
+/** 合并默认值：基础功能 + LLM 体验优化 + 并入的提示音 / 会话标题 / 条件规则。 */
 export const DEFAULTS = {
   ...BASE_DEFAULTS,
   ...LLM_DEFAULTS,
+  notify: NOTIFY_DEFAULTS,
+  title: { ...TITLE_DEFAULTS },
+  conditional: { ...CONDITIONAL_DEFAULTS },
 }
 
 /**

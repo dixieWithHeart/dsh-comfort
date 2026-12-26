@@ -93,13 +93,20 @@ export function createLlmRoutes ({
   async function readJson (req, res) {
     const body = await readBody(req)
     if (body === null) { res.writeHead(413); res.end(); return null }
+    let parsed
     try {
-      return JSON.parse(body || '{}')
+      parsed = JSON.parse(body || '{}')
     } catch {
       res.writeHead(400, JSON_HEADERS)
       res.end(JSON.stringify({ ok: false, reason: 'bad-json', error: '请求体不是合法 JSON' }))
       return null
     }
+    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      res.writeHead(400, JSON_HEADERS)
+      res.end(JSON.stringify({ ok: false, reason: 'bad-json', error: '请求体必须是 JSON 对象' }))
+      return null
+    }
+    return parsed
   }
 
   /** 统一把未知异常收敛成 500，不让请求挂起。 */

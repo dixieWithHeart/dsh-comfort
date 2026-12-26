@@ -30,6 +30,9 @@ import { createLlmRoutes } from './src/llm/routes.js'
 import { featureState as llmFeatureState } from './src/llm/constants.js'
 import { promptSummary } from './src/llm/prompts.js'
 import { planPromptSummary } from './src/plan-prompt.js'
+import { applyNotify } from './src/notify/host.js'
+import { applyTitle } from './src/title/index.js'
+import { applyConditional } from './src/conditional/index.js'
 
 /** Loader identity for this plugin entry. 与 patch 行 id 一致。 */
 export const name = 'dsh-comfort'
@@ -70,11 +73,57 @@ export function apply (ctx, config) {
   /** 设置页展示用：每个功能此刻是否生效 + 存储路径 + 续跑计数。 */
   const summary = () => ({
     features: { ...featureState(settings), ...llmFeatureState(settings) },
+    modules: {
+      notify: Boolean(settings.enabled && settings.notify.enabled),
+      title: Boolean(settings.enabled && settings.title.enabled),
+      conditional: Boolean(settings.enabled && settings.conditional.enabled),
+    },
     settingsPath: settingsPath(),
     prompts: promptSummary(settings),
     planPrompt: planPromptSummary(settings),
     continue: interruptContinue.state(),
   })
+
+  /** 并入模块的设置分片写入：整份设置原子落盘并广播，失败时不修改内存。 */
+  const persistModule = (namespace, slice) => {
+    const next = { ...settings, [namespace]: slice }
+    if (!saveSettings(log, next)) return false
+    settings = next
+    notifySettingsChanged(settings)
+    return true
+  }
+
+  // ── 并入的原 dsh-notify-chime / dsh-session-title-rules / dsh-conditional-rules ──
+  const notifyHandle = applyNotify(ctx, {
+    getSettings: () => settings.notify,
+    persist: (slice) => persistModule('notify', slice),
+    isEnabled: () => Boolean(settings.enabled),
+    getSettingsPath: settingsPath,
+    version: VERSION,
+    // 合并后 applyNotify 不再自己读 cordis.patch.yml 的 config；把解析好的 notify 初值传进去，
+    // 让 `enabledByPatch` 与 reset 仍以 patch 默认值为准（而不是 host 硬编码 DEFAULTS）
+    patchSettings: options.notify,
+  })
+  const conditionalHandle = applyConditional(ctx, {
+    getSettings: () => settings.conditional,
+    persist: (slice) => persistModule('conditional', slice),
+    isEnabled: () => Boolean(settings.enabled),
+    version: VERSION,
+  })
+  let titleHandle = null
+  if (typeof ctx.inject === 'function') {
+    ctx.inject(['sessionProjections', 'sessionTitle', 'sessions'], (tctx) => {
+      titleHandle = applyTitle(tctx, {
+        getSettings: () => settings.title,
+        persist: (slice) => persistModule('title', slice),
+        isEnabled: () => Boolean(settings.enabled),
+        getSettingsPath: settingsPath,
+        version: VERSION,
+      })
+    })
+  } else {
+    log.warn('session 服务注入不可用：会话标题模块未加载')
+  }
 
   /** LLM 体验优化宿主侧：推荐 / 优化辅助调用、上下文自压缩工具与主动模式提示。 */
   const llmHost = createLlmHost(ctx, { getSettings: () => settings, log })
@@ -148,6 +197,11 @@ export function apply (ctx, config) {
             // 置顶是显式动作：即使自动排序关闭，也要立即把它移到最前
             reorder: () => workspaceOrder.reorderNow(true),
             onSettingsChange: (next) => {
+              // 统一 /set 可带 notify / title / conditional 嵌套补丁：同步三个模块的本地副本，
+              // 否则页面显示已改而运行行为仍旧，模块下次保存还会把补丁覆盖回去
+              if (notifyHandle && typeof notifyHandle.syncSettings === 'function') notifyHandle.syncSettings(next.notify)
+              if (conditionalHandle && typeof conditionalHandle.syncSettings === 'function') conditionalHandle.syncSettings(next.conditional)
+              if (titleHandle && typeof titleHandle.syncSettings === 'function') titleHandle.syncSettings(next.title)
               llmHost.syncSurgeryTools()
               notifySettingsChanged(next)
             },

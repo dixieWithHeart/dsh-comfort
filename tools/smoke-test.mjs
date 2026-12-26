@@ -56,7 +56,7 @@ check('client inject 含 workspace-files（desktopFiles）', () =>
 check('client inject 含 locale 包', () =>
   assert.ok(pkg.dsh.client.inject.includes('@deepseek-ai/dsh-client-locale')))
 check('files 白名单含运行所需文件', () => {
-  for (const name of ['index.js', 'plan-auto-enter.js', 'src', 'client.js', 'client.llm.js', 'client.llm-assist.js', 'docs', 'cordis.patch.yml', 'locale/*.json', 'icon.svg']) {
+  for (const name of ['index.js', 'plan-auto-enter.js', 'src', 'client.js', 'client.llm.js', 'client.llm-assist.js', 'client.notify.js', 'client.title.js', 'client.conditional.js', 'assets', 'docs', 'cordis.patch.yml', 'locale/*.json', 'icon.svg']) {
     assert.ok(pkg.files.includes(name), `files 缺 ${name}`)
   }
 })
@@ -130,6 +130,9 @@ check('默认值键集齐全', () =>
     suggestPrompt: '',
     optimizePrompt: '',
     surgeryPrompt: '',
+    notify: DEFAULTS.notify,
+    title: DEFAULTS.title,
+    conditional: DEFAULTS.conditional,
   }))
 check('sanitize 接受已知布尔键', () => {
   const allOff = {
@@ -171,6 +174,9 @@ check('sanitize 接受已知布尔键', () => {
     suggestPrompt: 's',
     optimizePrompt: 'o',
     surgeryPrompt: 'u',
+    notify: DEFAULTS.notify,
+    title: DEFAULTS.title,
+    conditional: DEFAULTS.conditional,
   }
   const next = sanitize(allOff, DEFAULTS)
   assert.deepEqual(next, allOff)
@@ -209,13 +215,22 @@ const ctx = {
     info: (m) => logs.push(['info', m]),
     warn: (m) => logs.push(['warn', m]),
   }),
+  on: () => () => {},
+  get: () => undefined,
   effect: (fn) => { const d = fn(); return typeof d === 'function' ? d : () => {} },
   inject: (deps, cb) => {
-    assert.deepEqual(deps, ['webServer'])
+    if (Array.isArray(deps) && deps.includes('webServer')) {
+      cb({
+        effect: (fn) => { const d = fn(); return typeof d === 'function' ? d : () => {} },
+        get: (name) => (name === 'connection' ? connectionStub : undefined),
+        webServer: { register: (route) => { registered.push(route); return () => {} } },
+      })
+      return
+    }
     cb({
+      ...ctx,
       effect: (fn) => { const d = fn(); return typeof d === 'function' ? d : () => {} },
       get: (name) => (name === 'connection' ? connectionStub : undefined),
-      webServer: { register: (route) => { registered.push(route); return () => {} } },
     })
   },
 }
@@ -225,7 +240,7 @@ let applyError = null
 try { apply(ctx, undefined) } catch (error) { applyError = error }
 check('apply 在 mock ctx 下不抛错', () => assert.equal(applyError, null))
 
-check('注册了合并后的全部路由', () => assert.equal(registered.length, 23))
+check('注册了合并后的全部路由', () => assert.equal(registered.length, 36))
 check('路由显式声明 auth required', () => {
   for (const route of registered) {
     assert.equal(route.auth, 'required', `route ${route.path} 缺 auth: required`)
@@ -256,6 +271,19 @@ check('路由路径符合前缀约定', () => {
     '/api/dsh-comfort/state',
     '/api/dsh-comfort/workspace/hold',
     '/api/dsh-comfort/workspace/pin',
+    '/api/dsh-comfort/notify/state',
+    '/api/dsh-comfort/notify/set',
+    '/api/dsh-comfort/notify/preview',
+    '/api/dsh-comfort/notify/sound',
+    '/api/dsh-comfort/title/state',
+    '/api/dsh-comfort/title/set',
+    '/api/dsh-comfort/title/rename',
+    '/api/dsh-comfort/title/locale',
+    '/api/dsh-comfort/rules/state',
+    '/api/dsh-comfort/rules/set',
+    '/api/dsh-comfort/rules/preview',
+    '/api/dsh-comfort/rules/trace/clear',
+    '/api/dsh-comfort/rules/stats/clear',
   ].sort())
 })
 
@@ -506,6 +534,37 @@ check('未知键不改变设置', () => {
   assert.equal(unknownRes.json.changed, false)
   const onDisk = JSON.parse(readFileSync(settingsPath(), 'utf8'))
   assert.equal('evil' in onDisk, false)
+})
+
+// 统一 /set 的嵌套命名空间补丁必须同步到三个并入模块，否则“显示已关、实际仍开”
+const nestedSync = await call('/api/dsh-comfort/set', 'POST', JSON.stringify({
+  notify: { enabled: false },
+  title: { injectGuidance: false },
+  conditional: { enabled: false },
+}))
+check('统一 /set 嵌套补丁落到摘要', () =>
+  assert.deepEqual(nestedSync.json.modules, { notify: false, title: true, conditional: false }))
+const syncedNotify = await call('/api/dsh-comfort/notify/state', 'GET')
+const syncedTitle = await call('/api/dsh-comfort/title/state', 'GET')
+const syncedRules = await call('/api/dsh-comfort/rules/state', 'GET')
+check('统一 /set 嵌套补丁同步到提示音模块', () =>
+  assert.equal(syncedNotify.json.settings.enabled, false))
+check('统一 /set 嵌套补丁同步到会话标题模块', () =>
+  assert.equal(syncedTitle.json.settings.injectGuidance, false))
+check('统一 /set 嵌套补丁同步到条件规则模块', () =>
+  assert.equal(syncedRules.json.settings.enabled, false))
+await call('/api/dsh-comfort/set', 'POST', JSON.stringify({
+  notify: { enabled: true },
+  title: { injectGuidance: true },
+  conditional: { enabled: true },
+}))
+const restoredNotify = await call('/api/dsh-comfort/notify/state', 'GET')
+const restoredTitle = await call('/api/dsh-comfort/title/state', 'GET')
+const restoredRules = await call('/api/dsh-comfort/rules/state', 'GET')
+check('嵌套补丁恢复后三个模块同步回开启', () => {
+  assert.equal(restoredNotify.json.settings.enabled, true)
+  assert.equal(restoredTitle.json.settings.injectGuidance, true)
+  assert.equal(restoredRules.json.settings.enabled, true)
 })
 
 const masterOff = await call('/api/dsh-comfort/set', 'POST', JSON.stringify({ enabled: false, openNative: true }))
@@ -946,26 +1005,178 @@ check('设置页提供中断继续卡片', () => {
   assert.ok(src.includes('continueMaxTokens'), '缺少截断续跑开关')
   assert.ok(src.includes('feature.continue.last'), '缺少最近一次续跑显示')
 })
-check('设置页使用页头标签栏切换 7 个功能标签', () => {
-  assert.ok(src.includes('const TAB_BAR ='), '缺少标签栏样式')
-  assert.ok(src.includes('function TabBar ('), '缺少 TabBar 组件')
-  assert.ok(src.includes("role: 'tablist'") && src.includes("role: 'tab'") && src.includes("role: 'tabpanel'"), '标签栏缺少 ARIA 语义')
-  assert.ok(src.includes("'aria-selected'") && src.includes("'aria-controls'"), '标签栏缺少选中或关联属性')
-  for (const key of ['tab.simple', 'tab.find', 'tab.rewind', 'tab.workspace', 'tab.continue', 'tab.surgery', 'tab.llm']) {
-    assert.ok(src.includes(`'${key}'`), `缺少标签文案 ${key}`)
+check('设置页首页模式：3 组 13 张功能卡与入口映射', () => {
+  const groupsMatch = src.match(/const HOME_GROUPS = \[([\s\S]*?)\n    \]/)
+  assert.ok(groupsMatch, '找不到 HOME_GROUPS')
+  const groups = [...groupsMatch[1].matchAll(/\{\s*id: '(simple|llm|other)',\s*titleKey: '([^']+)',\s*cards: \[([\s\S]*?)\],\s*\}/g)]
+    .map((m) => ({
+      id: m[1],
+      titleKey: m[2],
+      cards: [...m[3].matchAll(/id: '([^']+)', titleKey: '([^']+)', descKey: '([^']+)', page: '([^']+)', source: '([^']+)', stateKey: '([^']+)'/g)]
+        .map((c) => ({ id: c[1], titleKey: c[2], descKey: c[3], page: c[4], source: c[5], stateKey: c[6] })),
+    }))
+  assert.deepEqual(groups.map((g) => g.id), ['simple', 'llm', 'other'], '首页分组应为简单功能 / 调用 LLM 的功能 / 其他功能')
+  assert.deepEqual(groups.map((g) => g.titleKey), ['home.group.simple', 'home.group.llm', 'home.group.other'], '首页分组标题键顺序错误')
+  assert.deepEqual(groups.map((g) => g.cards.length), [5, 3, 5], '首页卡片数应为 5 / 3 / 5（共 13）')
+  const expected = [
+    ['simple', ['open-native', 'turn-changes', 'find', 'rewind', 'workspace-order']],
+    ['llm', ['suggest', 'optimize', 'surgery']],
+    ['other', ['plan-mode', 'interrupt-continue', 'notify', 'title', 'conditional']],
+  ]
+  for (let i = 0; i < expected.length; i++) {
+    assert.deepEqual(groups[i].cards.map((c) => c.id), expected[i][1], `${expected[i][0]} 组卡片缺漏或顺序错误`)
   }
-  for (const id of ['simple', 'find', 'rewind', 'workspace-order', 'interrupt-continue', 'surgery', 'llm']) {
-    assert.ok(src.includes(`tabPanel('${id}'`), `缺少标签面板 ${id}`)
+  const byId = Object.fromEntries(groups.flatMap((g) => g.cards.map((c) => [c.id, c])))
+  const pageMap = {
+    'open-native': 'simple',
+    'turn-changes': 'simple',
+    find: 'simple',
+    rewind: 'simple',
+    'workspace-order': 'simple',
+    suggest: 'llm',
+    optimize: 'llm',
+    surgery: 'surgery',
+    'plan-mode': 'plan-mode',
+    'interrupt-continue': 'interrupt-continue',
+    notify: 'notify',
+    title: 'title',
+    conditional: 'conditional',
   }
-  assert.ok(src.includes("featureCard('turn-changes')"), '简单功能标签缺历史轮改动卡')
-  assert.ok(src.includes("title: t('planMode.cardTitle')") && src.includes("featureToggle('planAutoEnterEnabled'"), '简单功能标签缺计划模式卡')
-  assert.ok(src.includes("featureToggle('planSuppressSidebarOpen'"), '缺不自动在侧边栏打开计划开关')
-  assert.ok(src.includes("'data-comfort-plan-prompt'") && src.includes('maxLength: planPromptMax'), '缺计划模式提示词文本框')
-  assert.ok(src.includes('planPrompt: j.planPrompt') && src.includes("planMode.promptReset"), '客户端未同步提示词摘要或恢复默认')
+  for (const [id, page] of Object.entries(pageMap)) assert.equal(byId[id].page, page, `${id} 卡片目标页错误`)
+  for (const id of ['notify', 'title', 'conditional']) assert.equal(byId[id].source, 'module', `${id} 状态应取 modules`)
+  for (const id of ['open-native', 'turn-changes', 'find', 'rewind', 'workspace-order', 'suggest', 'optimize', 'surgery', 'plan-mode', 'interrupt-continue']) {
+    assert.equal(byId[id].source, 'feature', `${id} 状态应取 features`)
+  }
+  assert.equal([byId.suggest.stateKey, byId.optimize.stateKey, byId.surgery.stateKey, byId['plan-mode'].stateKey].join(','), 'suggest,optimize,surgery,plan-auto-enter', 'LLM / 计划模式状态键错误')
+  for (const card of Object.values(byId)) {
+    for (const key of [card.titleKey, card.descKey]) {
+      const pattern = new RegExp(`'${key.replace(/\./g, '\\.')}':`, 'g')
+      assert.ok((src.match(pattern) || []).length >= 2, `主语字典缺少中英文案 ${key}`)
+    }
+  }
+  for (const key of ['home.nav', 'home.group.simple', 'home.group.llm', 'home.group.other', 'home.back', 'home.enter', 'home.open', 'home.statusOn', 'home.statusOff', 'home.count']) {
+    const pattern = new RegExp(`'${key.replace(/\./g, '\\.')}':`, 'g')
+    assert.ok((src.match(pattern) || []).length >= 2, `主页字典缺少中英文案 ${key}`)
+  }
+  assert.ok(src.includes("'home.group.llm': '调用 LLM 的功能'") && src.includes("'home.group.llm': 'Features that call an LLM'"), 'LLM 分组标题缺中英文案')
+  assert.ok(src.includes("id: 'suggest', titleKey: 'home.card.suggest.title'") && src.includes("id: 'optimize', titleKey: 'home.card.optimize.title'"), 'LLM 卡片标题键错误')
+  const cardStart = src.indexOf('const homeCard =')
+  const cardEnd = src.indexOf('const groupCount =')
+  assert.ok(cardStart > 0 && cardEnd > cardStart, '找不到 homeCard 渲染函数')
+  const cardSlice = src.slice(cardStart, cardEnd)
+  assert.ok(cardSlice.includes("h('button', {") && cardSlice.includes("type: 'button'"), '首页卡片应为原生 button')
+  assert.ok(cardSlice.includes("'data-comfort-home-card'") && cardSlice.includes("onClick: () => setView(card.page)"), '首页卡片缺入口标记或点击切换')
+  assert.equal(cardSlice.includes('Toggle'), false, '首页卡片不应包含开关')
+  assert.ok(src.includes("gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))'"), '首页网格应为两列自适应布局')
+  assert.ok(src.includes("h('h4', { style: S.homeGroupTitle }") && src.includes('cardStatusText(card)'), '首页分组小标题或状态渲染缺失')
+  assert.ok(src.includes("const [view, setView] = useState('home')") && src.includes("view !== 'home' ? h('div', { key: 'detail-nav'") && src.includes("'data-comfort-home-back'") && src.includes('pageLabel(view)'), '详情页返回首页导航缺失')
+  assert.ok(src.includes('ensureExtraPanel(view)'), '懒加载未改为按 view 触发')
+})
+check('设置页详情页保留 8 个面板且无标签栏残留', () => {
+  const pagesMatch = src.match(/const SETTINGS_PAGES = \[([\s\S]*?)\n    \]/)
+  assert.ok(pagesMatch, '找不到 SETTINGS_PAGES')
+  const pages = [...pagesMatch[1].matchAll(/\['([^']+)',\s*'([^']+)'\]/g)].map((m) => [m[1], m[2]])
+  assert.deepEqual(pages, [
+    ['simple', 'tab.simple'],
+    ['plan-mode', 'tab.plan'],
+    ['interrupt-continue', 'tab.continue'],
+    ['surgery', 'tab.surgery'],
+    ['llm', 'tab.llm'],
+    ['notify', 'tab.notify'],
+    ['title', 'tab.title'],
+    ['conditional', 'tab.conditional'],
+  ], 'SETTINGS_PAGES 应为八详情页且顺序固定')
+  for (const key of ['tab.simple', 'tab.plan', 'tab.continue', 'tab.surgery', 'tab.llm', 'tab.notify', 'tab.title', 'tab.conditional']) {
+    assert.ok(src.includes(`'${key}'`), `缺少详情页标题文案 ${key}`)
+  }
+  for (const old of ["'tab.find'", "'tab.rewind'", "'tab.workspace'"]) {
+    assert.equal(src.includes(old), false, `旧标签文案残留 ${old}`)
+  }
+  assert.ok(src.includes("'tab.surgery': '上下文自压缩'"), '上下文自压缩文案缺失')
+  assert.ok(src.includes("'planMode.cardTitle': '自动进入计划模式'"), '计划模式卡标题应为自动进入计划模式')
+  assert.ok(src.includes("'tab.llm': 'LLM 辅助'"), 'LLM 辅助文案未精简')
+  assert.ok(src.includes("'tab.plan': '计划模式'") && src.includes("'tab.plan': 'Plan mode'"), '计划模式缺中英文文案')
+  assert.ok(src.includes("'tab.llm': 'LLM assist'"), 'LLM 辅助缺英文文案')
+  for (const old of ["'planMode.cardTitle': '计划模式'", "'tab.llm': 'LLM 体验优化'", "'tab.llmLoading': '正在加载 LLM 体验优化…'", "'tab.surgeryLoading': '正在加载上下文自压缩…'"]) {
+    assert.equal(src.includes(old), false, `旧标签/加载文案残留 ${old}`)
+  }
+  assert.equal((src.match(/pagePanel\('/g) || []).length, 8, 'pagePanel 数量应为 8')
+  const panelStart = (id) => src.indexOf(`pagePanel('${id}'`)
+  const ids = ['simple', 'plan-mode', 'interrupt-continue', 'surgery', 'llm', 'notify', 'title', 'conditional']
+  const positions = ids.map(panelStart)
+  for (let i = 0; i < ids.length; i++) assert.ok(positions[i] > 0, `缺少详情面板 ${ids[i]}`)
+  for (let i = 1; i < positions.length; i++) assert.ok(positions[i] > positions[i - 1], `详情面板顺序错误：${ids[i]}`)
+  const simpleSlice = src.slice(positions[0], positions[1])
+  const planSlice = src.slice(positions[1], positions[2])
+  const simpleCards = ["featureCard('open-native'", "featureCard('turn-changes')", "featureCard('find'", "featureCard('rewind'", "featureCard('workspace-order'"]
+  let lastCardAt = -1
+  for (const card of simpleCards) {
+    const at = simpleSlice.indexOf(card)
+    assert.ok(at > lastCardAt, `简单功能详情缺卡片或顺序错误：${card}`)
+    lastCardAt = at
+  }
+  assert.equal(simpleSlice.includes('planMode.cardTitle'), false, '计划模式卡不应留在简单功能详情内')
+  assert.ok(planSlice.includes("title: t('planMode.cardTitle')"), '计划模式详情缺计划模式卡')
+  assert.ok(planSlice.includes("featureToggle('planAutoEnterEnabled'") && planSlice.includes("featureToggle('planSuppressSidebarOpen'"), '计划模式详情缺两个开关')
+  assert.ok(planSlice.includes("'data-comfort-plan-prompt'") && planSlice.includes('maxLength: planPromptMax'), '计划模式详情缺提示词文本框')
+  assert.ok(planSlice.includes('planMode.promptReset') && src.includes('planPrompt: j.planPrompt'), '客户端未同步提示词摘要或恢复默认')
+  for (const oldPanel of ["tabPanel('find'", "tabPanel('rewind'", "tabPanel('workspace-order'"]) {
+    assert.equal(src.includes(oldPanel), false, `旧标签面板残留 ${oldPanel}`)
+  }
   assert.ok(src.includes("h(llmPanel.Component, { view: 'surgery' })") && src.includes("h(llmPanel.Component, { view: 'llm' })"), 'LLM 面板未按视图拆分')
-  assert.ok(src.includes('toggle: h(Inline'), '总开关未移到页头')
-  assert.ok(src.includes('ensureSettingsStyle()'), '标签 hover 样式未注入')
+  assert.ok(src.includes('toggle: h(Inline'), '总开关未在页头')
+  assert.ok(src.includes("role: 'region'") && src.includes("'aria-label': pageLabel(id)"), '详情面板缺少 region 语义或标题标签')
+  assert.equal(src.includes('TabBar'), false, '旧 TabBar 残留')
+  assert.equal(/role: 'tab(?:list|panel)?'/.test(src), false, '旧标签 ARIA 残留')
+  assert.equal(src.includes("'aria-selected'") || src.includes("'aria-controls'"), false, '旧标签关联属性残留')
+  assert.equal(src.includes('ensureSettingsStyle'), false, '旧标签 hover 样式残留')
   assert.equal(src.includes('FEATURE_GRID'), false, '旧两列网格残留')
+  assert.ok(src.includes("'./client.notify.js'") && src.includes("'./client.title.js'") && src.includes("'./client.conditional.js'"), '并入面板的懒加载接线缺失')
+})
+check('并入的三个设置面板不再嵌套 Page 页头并响应总开关', () => {
+  assert.ok(src.includes('h(snap.Component, { globalEnabled: enabled })'), '主客户端未向并入面板传总开关状态')
+  for (const file of ['client.notify.js', 'client.title.js', 'client.conditional.js']) {
+    const text = read(file)
+    assert.equal(text.includes('return h(Page,'), false, `${file} 仍渲染独立 Page 页头`)
+    assert.ok(text.includes('props.globalEnabled'), `${file} 未接收全局总开关状态`)
+  }
+})
+check('提示音并入后仍把 patch 初值传入模块', () => {
+  assert.ok(read('index.js').includes('patchSettings: options.notify'), 'index.js 未把解析后的 notify patch 初值传给 applyNotify')
+})
+check('主客户端保存并入模块的启停摘要', () => {
+  const count = (src.match(/modules: j\.modules \|\| state\.modules \|\| \{\}/g) || []).length
+  assert.equal(count, 2, 'refresh 与 save 都应保存 /state 返回的 modules')
+  assert.ok(src.includes('modules: {}'), '初始 state 缺 modules 兜底')
+})
+check('主入口把统一 /set 的嵌套命名空间推给三个模块', () => {
+  for (const call of [
+    'notifyHandle.syncSettings(next.notify)',
+    'conditionalHandle.syncSettings(next.conditional)',
+    'titleHandle.syncSettings(next.title)',
+  ]) assert.ok(entry.includes(call), `index.js 缺少 ${call}`)
+})
+check('VERSION 单一来源', () => {
+  assert.ok(read('src/version.js').includes(`VERSION = '${pkg.version}'`), 'src/version.js 与 package.json 版本不一致')
+  for (const f of ['src/constants.js', 'src/title/constants.js', 'src/conditional/constants.js', 'src/notify/host.js']) {
+    assert.equal(/VERSION\s*=\s*'/.test(read(f)), false, `${f} 仍定义 VERSION 常量`)
+  }
+})
+check('旧整份读写函数不再残留（防止误写统一设置）', () => {
+  for (const f of ['src/conditional/rules.js', 'src/title/settings.js']) {
+    assert.equal(/function (loadSettings|saveSettings)\b/.test(read(f)), false, `${f} 仍残留旧整份读写函数`)
+  }
+})
+check('并入 chunk 的 locale 注册都走 ctx.effect', () => {
+  for (const f of ['client.notify.js', 'client.title.js', 'client.conditional.js']) {
+    assert.ok(/ctx\.effect\(\(\) => ctx\.locale\.register\(NS/.test(read(f)), `${f} 的 locale 注册未包 ctx.effect`)
+  }
+})
+check('提示音高级项文案与合并后现状一致', () => {
+  const chunk = read('client.notify.js')
+  assert.equal(chunk.includes('在 cordis.patch.yml 里，改动需重启 DSH'), false, '旧文案仍宣称高级项可在 patch 配置')
+  assert.ok(chunk.includes('合并后暂不支持在 cordis.patch.yml 配置'), '中文文案未说明合并后不支持配置')
+  assert.ok(chunk.includes('not configurable via cordis.patch.yml after the merge'), '英文文案未说明合并后不支持配置')
 })
 check('历史轮改动文件开关接到显示门控', () => {
   const tail = read('client.turn-changes.js')

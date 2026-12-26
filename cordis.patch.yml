@@ -33,3 +33,35 @@
         surgeryEnabled: true
         # user-only=仅用户点名；proactive=允许 Agent 主动压缩
         surgeryTrigger: user-only
+        # ── 并入的提示音（原 dsh-notify-chime，2026-12-25 并入）──
+        # 以下为该模块的启动默认值；设置页写入 ~/.dsh/dsh-comfort.json 的 notify 命名空间。
+        notify:
+          enabled: true
+          minIntervalMs: 700
+          includeSubagents: false
+          soundset: default
+          quietCurrent: false
+          kinds:
+            finished: true
+            interrupted: true
+            error: true
+            question: true
+            approval: true
+            plan-review: true
+            goal-blocked: true
+            job-failed: true
+          toast:
+            enabled: true
+            kinds: [question]
+            title: DeepSeek Harness
+            includeSession: true
+        # ── 并入的会话标题规则（原 dsh-session-title-rules，2026-12-25 并入）──
+        title:
+          enabled: true
+          maxBytes: 80
+          showProviderTitles: true
+          injectGuidance: true
+        # ── 并入的条件规则（原 dsh-conditional-rules，2026-12-25 并入）──
+        conditional:
+          enabled: true
+          rules: []

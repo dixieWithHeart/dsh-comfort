@@ -1,8 +1,8 @@
 {
   "name": "dsh-comfort",
-  "version": "0.29.1",
+  "version": "0.32.0",
   "type": "module",
-  "description": "把日常操作里最费手的事收进一个插件：右键打开原文件、会话内查找、消息撤回、工作区排序、中断继续，以及 LLM 体验优化（推荐继续提示词、优化输入提示词、上下文自压缩）",
+  "description": "把日常操作里最费手的事收进一个插件：右键打开原文件、会话内查找、消息撤回、工作区排序、中断继续、LLM 体验优化，以及并入的提示音与系统通知、会话标题规则、条件规则",
   "exports": {
     ".": "./index.js",
     "./plan-auto-enter": "./plan-auto-enter.js",
@@ -21,6 +21,10 @@
     "client.plan-sidebar.js",
     "client.llm.js",
     "client.llm-assist.js",
+    "client.notify.js",
+    "client.title.js",
+    "client.conditional.js",
+    "assets",
     "docs",
     "cordis.patch.yml",
     "locale/*.json",
@@ -71,6 +75,10 @@
     "open-with-default-app",
     "auto-continue",
     "llm",
-    "context-compaction"
+    "context-compaction",
+    "notification",
+    "sound",
+    "session-title",
+    "conditional-rules"
   ]
 }

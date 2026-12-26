@@ -20,6 +20,16 @@ import {
   LEGACY_MODEL_KEY_MAP,
   LEGACY_LLM_SETTINGS_FILENAME,
 } from './llm/constants.js'
+import { normalizeSettings as normalizeNotify } from './notify/host.js'
+import { sanitize as sanitizeTitle } from './title/settings.js'
+import { sanitize as sanitizeConditional } from './conditional/rules.js'
+
+/** 合并前三个独立插件的设置文件；首次加载时只补缺失的命名空间，旧文件不改。 */
+const LEGACY_MODULE_FILES = {
+  notify: 'dsh-notify-chime.json',
+  title: 'dsh-session-title-rules.json',
+  conditional: 'dsh-conditional-rules.json',
+}
 
 /**
  * 模块加载即校验：每个整数 / 字符串默认值都必须有范围或上限。
@@ -45,10 +55,15 @@ export function settingsPath () {
   return path.join(home, SETTINGS_FILENAME)
 }
 
+/** 读 JSON 文件并剥掉 UTF-8 BOM（记事本等编辑器会写入）；解析失败照常抛出，由调用方处理。 */
+function readJsonFile (file) {
+  return JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''))
+}
+
 /** 读取当前持久化设置原文（不做补全 / 迁移）；文件缺失或损坏时返回 null。 */
 export function readSavedSettings () {
   try {
-    const parsed = JSON.parse(fs.readFileSync(settingsPath(), 'utf8'))
+    const parsed = readJsonFile(settingsPath())
     return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null
   } catch {
     return null
@@ -83,6 +98,36 @@ function legacyLlmSettingsPath () {
   return path.join(home, LEGACY_LLM_SETTINGS_FILENAME)
 }
 
+function readLegacyModuleSettings (fileName, log) {
+  try {
+    const home = process.env.DSH_HOME || path.join(os.homedir(), '.dsh')
+    const file = path.join(home, fileName)
+    if (!fs.existsSync(file)) return null
+    const parsed = readJsonFile(file)
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null
+    return parsed
+  } catch (e) {
+    if (log && typeof log.warn === 'function') log.warn(`legacy settings ${fileName} load failed: ${e && e.message ? e.message : e}`)
+    return null
+  }
+}
+
+/** 把旧插件设置复制进统一文件的对应命名空间；已有命名空间优先，旧文件保持原样。 */
+function migrateLegacyModules (raw, log) {
+  const current = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}
+  let out = current
+  let migrated = false
+  for (const [ns, fileName] of Object.entries(LEGACY_MODULE_FILES)) {
+    if (Object.hasOwn(current, ns)) continue
+    const legacy = readLegacyModuleSettings(fileName, log)
+    if (!legacy) continue
+    if (out === current) out = { ...current }
+    out[ns] = legacy
+    migrated = true
+  }
+  return { value: out, migrated }
+}
+
 const LLM_KEYS = Object.keys(LLM_DEFAULTS)
 
 /** 0.8.0 之前的共用模型键（assist*）映射到优化功能的独立键；旧键随后由 sanitize 过滤掉。 */
@@ -111,7 +156,7 @@ function mergeLegacyLlmSettings (raw) {
   try {
     const file = legacyLlmSettingsPath()
     if (!fs.existsSync(file)) return { value: current, migrated: false }
-    const parsed = JSON.parse(fs.readFileSync(file, 'utf8'))
+    const parsed = readJsonFile(file)
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return { value: current, migrated: false }
     const legacy = migrateSharedModelKeys(parsed)
     let out = current
@@ -136,7 +181,14 @@ function mergeLegacyLlmSettings (raw) {
 /** 用 base 兜底，只覆盖 raw 里合法且已知的字段（布尔按布尔校验，数值按范围校验）。 */
 export function sanitize (raw, base) {
   const o = { ...base }
-  if (!raw || typeof raw !== 'object') return o
+  if (!raw || typeof raw !== 'object') {
+    return {
+      ...o,
+      notify: normalizeNotify({}, base.notify),
+      title: sanitizeTitle({}, base.title),
+      conditional: sanitizeConditional({}, base.conditional),
+    }
+  }
   for (const key of Object.keys(DEFAULTS)) {
     const value = raw[key]
     if (typeof o[key] === 'boolean') {
@@ -159,6 +211,9 @@ export function sanitize (raw, base) {
       }
     }
   }
+  o.notify = normalizeNotify(raw.notify && typeof raw.notify === 'object' && !Array.isArray(raw.notify) ? raw.notify : {}, base.notify)
+  o.title = sanitizeTitle(raw.title, base.title)
+  o.conditional = sanitizeConditional(raw.conditional, base.conditional)
   return o
 }
 
@@ -211,23 +266,27 @@ export function loadSettings (log, defaults) {
     if (!fs.existsSync(file)) {
       const legacy = mergeLegacyLlmSettings({})
       if (legacy.error) log.warn(`legacy LLM settings migration failed: ${legacy.error && legacy.error.message ? legacy.error.message : legacy.error}`)
-      const next = sanitize(legacy.value, defaults)
-      // 有旧 LLM 设置可迁移时落盘新文件；否则保持首次运行不创建文件的旧行为
-      if (legacy.migrated) saveSettings(log, next)
+      const modules = migrateLegacyModules(legacy.value, log)
+      if (modules.migrated) log.info('migrated legacy module settings into dsh-comfort.json')
+      const next = sanitize(modules.value, defaults)
+      // 有旧设置可迁移时落盘新文件；否则保持首次运行不创建文件的旧行为
+      if (legacy.migrated || modules.migrated) saveSettings(log, next)
       return next
     }
-    const parsed = JSON.parse(fs.readFileSync(file, 'utf8'))
+    const parsed = readJsonFile(file)
     const normalized = migrate(parsed, defaults)
     const legacy = mergeLegacyLlmSettings(normalized)
     if (legacy.error) log.warn(`legacy LLM settings migration failed: ${legacy.error && legacy.error.message ? legacy.error.message : legacy.error}`)
     if (legacy.migrated) log.info(`migrated LLM settings from ${LEGACY_LLM_SETTINGS_FILENAME}`)
-    const next = sanitize(legacy.value, defaults)
+    const modules = migrateLegacyModules(legacy.value, log)
+    if (modules.migrated) log.info('migrated legacy module settings into dsh-comfort.json')
+    const next = sanitize(modules.value, defaults)
     // 旧结构（含已移除的键 / 缺新键 / 新并入的 LLM 键）在启动时写回，避免每次靠默认值兜底
     if (JSON.stringify(parsed) !== JSON.stringify(next)) saveSettings(log, next)
     return next
   } catch (e) {
     log.warn(`settings load failed: ${e && e.message ? e.message : e}`)
-    return { ...defaults }
+    return sanitize({}, defaults)
   }
 }
 
@@ -254,7 +313,12 @@ export function resolveOptions (raw) {
   if (raw !== undefined && (raw === null || typeof raw !== 'object' || Array.isArray(raw))) {
     throw new TypeError('dsh-comfort: config must be a mapping')
   }
-  const out = { ...DEFAULTS }
+  const out = {
+    ...DEFAULTS,
+    notify: normalizeNotify({}, DEFAULTS.notify),
+    title: sanitizeTitle({}, DEFAULTS.title),
+    conditional: sanitizeConditional({}, DEFAULTS.conditional),
+  }
   for (const key of Object.keys(DEFAULTS)) {
     const value = raw === undefined ? undefined : raw[key]
     if (value === undefined) continue
@@ -283,6 +347,18 @@ export function resolveOptions (raw) {
         throw new TypeError(`dsh-comfort: config.${key} must be one of ${choices.join(', ')}`)
       }
       out[key] = value
+    }
+  }
+  if (raw !== undefined) {
+    for (const ns of ['notify', 'title', 'conditional']) {
+      const value = raw[ns]
+      if (value === undefined) continue
+      if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+        throw new TypeError(`dsh-comfort: config.${ns} must be a mapping`)
+      }
+      if (ns === 'notify') out.notify = normalizeNotify(value, DEFAULTS.notify)
+      else if (ns === 'title') out.title = sanitizeTitle(value, DEFAULTS.title)
+      else out.conditional = sanitizeConditional(value, DEFAULTS.conditional)
     }
   }
   return out

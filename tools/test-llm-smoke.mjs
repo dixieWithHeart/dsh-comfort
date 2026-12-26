@@ -148,7 +148,7 @@ await check('LLM 客户端 chunk：单设置页标签分区 + 优化卡片内含
   const mainSrc = fs.readFileSync(join(ROOT, 'client.js'), 'utf8')
   assert.ok(mainSrc.includes("require.async('./client.llm.js')"), '主客户端未加载 LLM chunk')
   assert.ok(mainSrc.includes("'tab.simple'") && mainSrc.includes("'tab.surgery'") && mainSrc.includes("'tab.llm'"), '主客户端缺内部标签文案')
-  assert.ok(mainSrc.includes('h(TabBar,') && mainSrc.includes("tabPanel('llm'") && mainSrc.includes("tabPanel('surgery'"), '主客户端缺 LLM / 自压缩标签面板')
+  assert.ok(!mainSrc.includes('h(TabBar,') && mainSrc.includes("pagePanel('llm'") && mainSrc.includes("pagePanel('surgery'"), '主客户端缺 LLM / 自压缩详情面板或仍残留标签栏')
   assert.ok(mainSrc.includes("h(llmPanel.Component, { view: 'surgery' })") && mainSrc.includes("h(llmPanel.Component, { view: 'llm' })"), '主客户端未按视图拆分 LLM 面板')
   assert.equal(mainSrc.includes("tab === 'llm' ?"), false, 'LLM 面板仍按条件渲染，未常驻')
   const src = fs.readFileSync(join(ROOT, 'client.llm.js'), 'utf8')
@@ -483,6 +483,17 @@ await check('index.apply：LLM 工具动态注册/注销、systemPrompt.context 
           return () => {}
         },
       },
+      sessionProjections: {
+        register () { return () => {} },
+      },
+      sessionTitle: {
+        rename () { return {} },
+        get () { return undefined },
+        refresh () {},
+      },
+      sessions: {
+        list () { return [] },
+      },
     }
     const noop = () => () => {}
     const makeCtx = (scoped) => ({
@@ -498,6 +509,20 @@ await check('index.apply：LLM 工具动态注册/注销、systemPrompt.context 
           })
         } else if (deps.includes('remote')) {
           // 客户端才用；宿主装配不触发
+        } else {
+          callback({
+            ...ctx,
+            logger: ctx.logger,
+            effect: ctx.effect,
+            on: ctx.on,
+            get: ctx.get,
+            inject: ctx.inject,
+            tools: services.tools,
+            systemPrompt: services.systemPrompt,
+            sessionProjections: services.sessionProjections,
+            sessionTitle: services.sessionTitle,
+            sessions: services.sessions,
+          })
         }
         return noop
       },
@@ -506,6 +531,8 @@ await check('index.apply：LLM 工具动态注册/注销、systemPrompt.context 
     const ctx = {
       ...makeCtx(true),
       get: (name) => services[name],
+      tools: services.tools,
+      systemPrompt: services.systemPrompt,
     }
     apply(ctx, {})
     await new Promise((resolve) => setTimeout(resolve, 0))
@@ -515,16 +542,24 @@ await check('index.apply：LLM 工具动态注册/注销、systemPrompt.context 
       [
         SURGERY_TOOLS.sessions, SURGERY_TOOLS.list, SURGERY_TOOLS.read,
         SURGERY_TOOLS.apply, SURGERY_TOOLS.search, SURGERY_TOOLS.original,
+        'session_title', 'cond_inject',
       ].sort(),
     )
     assert.ok(registeredTools.get(SURGERY_TOOLS.list).description.includes('仅用户点名'))
     assert.ok(registeredTools.get(SURGERY_TOOLS.apply).description.includes('confirm'))
     assert.ok(registeredTools.get(SURGERY_TOOLS.search).description.includes('已被压缩'))
     assert.ok(registeredTools.get(SURGERY_TOOLS.original).description.includes('原范围'))
-    assert.equal(contexts.length, 1)
-    assert.equal(contexts[0].name, 'dsh-comfort:surgery')
-    assert.equal(contexts[0].text(), '')
-    assert.equal(webRoutes.length, 23)
+    assert.equal(contexts.length, 4)
+    const contextNames = contexts.map((item) => item.name).sort()
+    assert.deepEqual(contextNames, ['conditional-inject', 'conditional-inject-notice', 'dsh-comfort:surgery', 'session-title-guidance'])
+    const contextsByName = Object.fromEntries(contexts.map((item) => [item.name, item]))
+    assert.equal(contextsByName['session-title-guidance'].order, 120)
+    assert.equal(contextsByName['conditional-inject-notice'].order, 121)
+    assert.equal(contextsByName['conditional-inject'].order, 122)
+    assert.equal(contextsByName['dsh-comfort:surgery'].order, 130)
+    const surgeryContext = contexts.find((item) => item.name === 'dsh-comfort:surgery')
+    assert.equal(surgeryContext.text(), '')
+    assert.equal(webRoutes.length, 36)
     for (const route of webRoutes) {
       assert.equal(route.auth, 'required')
       assert.ok(route.path.startsWith('/api/dsh-comfort/') || route.path.startsWith('/api/dsh-comfort-by-llm/'))
@@ -544,18 +579,18 @@ await check('index.apply：LLM 工具动态注册/注销、systemPrompt.context 
     const proactiveRes = makeRes()
     await setRoute.handler(setReq({ surgeryTrigger: 'proactive' }), proactiveRes)
     assert.equal(proactiveRes.status, 200)
-    assert.equal(registeredTools.size, 6)
+    assert.equal(registeredTools.size, 8)
     assert.ok(registeredTools.get(SURGERY_TOOLS.list).description.includes('允许 Agent 主动'))
     assert.ok(disposedToolNames.length >= 6, '旧工具应先注销再重注册')
-    assert.ok(contexts[0].text().includes('context_compact_list'))
-    assert.ok(contexts[0].text().includes('我刚刚做了'), '主动模式提示应带默认自压缩提示词')
+    assert.ok(surgeryContext.text().includes('context_compact_list'))
+    assert.ok(surgeryContext.text().includes('我刚刚做了'), '主动模式提示应带默认自压缩提示词')
     assert.ok(registeredTools.get(SURGERY_TOOLS.apply).description.includes('我刚刚做了'))
 
     const customPromptRes = makeRes()
     await setRoute.handler(setReq({ surgeryPrompt: '把每段压缩为三条要点。' }), customPromptRes)
     assert.equal(customPromptRes.status, 200)
     assert.ok(registeredTools.get(SURGERY_TOOLS.apply).description.includes('把每段压缩为三条要点。'))
-    assert.ok(contexts[0].text().includes('把每段压缩为三条要点。'))
+    assert.ok(surgeryContext.text().includes('把每段压缩为三条要点。'))
     const resetPromptRes = makeRes()
     await setRoute.handler(setReq({ surgeryPrompt: '' }), resetPromptRes)
     assert.equal(resetPromptRes.status, 200)
@@ -564,19 +599,20 @@ await check('index.apply：LLM 工具动态注册/注销、systemPrompt.context 
     const offRes = makeRes()
     await setRoute.handler(setReq({ surgeryEnabled: false }), offRes)
     assert.equal(offRes.status, 200)
-    assert.equal(registeredTools.size, 0)
-    assert.equal(contexts[0].text(), '')
+    assert.equal(registeredTools.size, 2)
+    assert.ok(registeredTools.has('session_title') && registeredTools.has('cond_inject'))
+    assert.equal(surgeryContext.text(), '')
     const onRes = makeRes()
     await setRoute.handler(setReq({ surgeryEnabled: true }), onRes)
     assert.equal(onRes.status, 200)
-    assert.equal(registeredTools.size, 6)
+    assert.equal(registeredTools.size, 8)
 
     // LLM 段总开关关闭：只停推荐 / 优化，不再影响独立的上下文自压缩工具
     const llmOffRes = makeRes()
     await setRoute.handler(setReq({ llmEnabled: false }), llmOffRes)
     assert.equal(llmOffRes.status, 200)
-    assert.equal(registeredTools.size, 6)
-    assert.ok(contexts[0].text().includes('context_compact_list'))
+    assert.equal(registeredTools.size, 8)
+    assert.ok(surgeryContext.text().includes('context_compact_list'))
     const llmOffFeatures = featureState(JSON.parse(fs.readFileSync(join(tempHome, SETTINGS_FILENAME), 'utf8')))
     assert.equal(llmOffFeatures.suggest, false)
     assert.equal(llmOffFeatures.optimize, false)
@@ -584,14 +620,15 @@ await check('index.apply：LLM 工具动态注册/注销、systemPrompt.context 
     const llmOnRes = makeRes()
     await setRoute.handler(setReq({ llmEnabled: true }), llmOnRes)
     assert.equal(llmOnRes.status, 200)
-    assert.equal(registeredTools.size, 6)
+    assert.equal(registeredTools.size, 8)
 
     // 页面总开关关闭同样停用全部（含自压缩）
     const globalOffRes = makeRes()
     await setRoute.handler(setReq({ enabled: false }), globalOffRes)
     assert.equal(globalOffRes.status, 200)
-    assert.equal(registeredTools.size, 0)
-    assert.equal(contexts[0].text(), '')
+    assert.equal(registeredTools.size, 2)
+    assert.equal(surgeryContext.text(), '')
+    assert.ok(registeredTools.has('session_title') && registeredTools.has('cond_inject'))
   } finally {
     if (previous === undefined) delete process.env.DSH_HOME
     else process.env.DSH_HOME = previous

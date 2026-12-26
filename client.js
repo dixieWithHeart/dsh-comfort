@@ -109,15 +109,54 @@ window.__ModuleLoader__.load({
       },
     ]
 
-    /** 设置页顶部标签顺序：简单功能收拢轻量开关；上下文自压缩独立；LLM 体验优化保留推荐与优化。 */
-    const SETTINGS_TABS = [
+    /** 设置页 8 个详情页（顺序固定）：详情页标题与冒烟测试均以此为准。 */
+    const SETTINGS_PAGES = [
       ['simple', 'tab.simple'],
-      ['find', 'tab.find'],
-      ['rewind', 'tab.rewind'],
-      ['workspace-order', 'tab.workspace'],
+      ['plan-mode', 'tab.plan'],
       ['interrupt-continue', 'tab.continue'],
       ['surgery', 'tab.surgery'],
       ['llm', 'tab.llm'],
+      ['notify', 'tab.notify'],
+      ['title', 'tab.title'],
+      ['conditional', 'tab.conditional'],
+    ]
+
+    /**
+     * 首页功能卡片分组（13 张卡）：简单功能 5 张、调用 LLM 的功能 3 张、其他功能 5 张。
+     * page 指向 SETTINGS_PAGES 的详情页 id；source 指定状态取自 /state 的 features 还是 modules。
+     */
+    const HOME_GROUPS = [
+      {
+        id: 'simple',
+        titleKey: 'home.group.simple',
+        cards: [
+          { id: 'open-native', titleKey: 'feature.openNative.title', descKey: 'home.card.openNative.desc', page: 'simple', source: 'feature', stateKey: 'open-native' },
+          { id: 'turn-changes', titleKey: 'feature.turnChanges.title', descKey: 'home.card.turnChanges.desc', page: 'simple', source: 'feature', stateKey: 'turn-changes' },
+          { id: 'find', titleKey: 'feature.find.title', descKey: 'home.card.find.desc', page: 'simple', source: 'feature', stateKey: 'find' },
+          { id: 'rewind', titleKey: 'feature.rewind.title', descKey: 'home.card.rewind.desc', page: 'simple', source: 'feature', stateKey: 'rewind' },
+          { id: 'workspace-order', titleKey: 'feature.workspaceOrder.title', descKey: 'home.card.workspaceOrder.desc', page: 'simple', source: 'feature', stateKey: 'workspace-order' },
+        ],
+      },
+      {
+        id: 'llm',
+        titleKey: 'home.group.llm',
+        cards: [
+          { id: 'suggest', titleKey: 'home.card.suggest.title', descKey: 'home.card.suggest.desc', page: 'llm', source: 'feature', stateKey: 'suggest' },
+          { id: 'optimize', titleKey: 'home.card.optimize.title', descKey: 'home.card.optimize.desc', page: 'llm', source: 'feature', stateKey: 'optimize' },
+          { id: 'surgery', titleKey: 'tab.surgery', descKey: 'home.card.surgery.desc', page: 'surgery', source: 'feature', stateKey: 'surgery' },
+        ],
+      },
+      {
+        id: 'other',
+        titleKey: 'home.group.other',
+        cards: [
+          { id: 'plan-mode', titleKey: 'planMode.cardTitle', descKey: 'home.card.planMode.desc', page: 'plan-mode', source: 'feature', stateKey: 'plan-auto-enter' },
+          { id: 'interrupt-continue', titleKey: 'feature.continue.title', descKey: 'home.card.continue.desc', page: 'interrupt-continue', source: 'feature', stateKey: 'interrupt-continue' },
+          { id: 'notify', titleKey: 'tab.notify', descKey: 'home.card.notify.desc', page: 'notify', source: 'module', stateKey: 'notify' },
+          { id: 'title', titleKey: 'tab.title', descKey: 'home.card.title.desc', page: 'title', source: 'module', stateKey: 'title' },
+          { id: 'conditional', titleKey: 'tab.conditional', descKey: 'home.card.conditional.desc', page: 'conditional', source: 'module', stateKey: 'conditional' },
+        ],
+      },
     ]
 
     /** 界面字典：zh / en 键集合必须完全一致（tools/test-locale.mjs 断言）。 */
@@ -145,7 +184,7 @@ window.__ModuleLoader__.load({
         'feature.planAutoEnter.desc': '允许模型在符合条件时调用 enter_plan_mode 进入 Plan 模式；需要 personal preset 的 planning 组挂载本插件子入口。关闭后该工具不注册。',
         'feature.planAutoEnter.noAutoSidebar': '不自动在侧边栏打开计划',
         'feature.planAutoEnter.noAutoSidebarDesc': '开启后，计划待审时不再自动在右侧打开 Markdown 计划；仍可点计划卡片或“查看全文”手动打开。',
-        'planMode.cardTitle': '计划模式',
+        'planMode.cardTitle': '自动进入计划模式',
         'planMode.cardDesc': '控制何时自动进入 Plan 模式（默认短触发规则）、提示词与侧边栏是否自动打开计划。',
         'planMode.prompt': '计划模式提示词',
         'planMode.promptChars': '{count} / {max} 字符',
@@ -270,18 +309,49 @@ window.__ModuleLoader__.load({
         savedOff: '已关闭',
         savedFeatureOn: '已开启',
         savedFeatureOff: '已关闭',
+        'home.nav': '全部功能',
+        'home.group.simple': '简单功能',
+        'home.group.llm': '调用 LLM 的功能',
+        'home.group.other': '其他功能',
+        'home.back': '返回首页',
+        'home.enter': '进入',
+        'home.open': '打开 {title}',
+        'home.statusOn': '已启用',
+        'home.statusOff': '已关闭',
+        'home.count': '{on} / {total} 项启用',
+        'home.card.suggest.title': '推荐继续提示词',
+        'home.card.optimize.title': '优化输入提示词',
+        'home.card.openNative.desc': '交付卡片与轮末改动卡：右键用系统默认程序打开原文件。',
+        'home.card.turnChanges.desc': '重启或重开会话后，旧回合的改动文件卡仍然保留。',
+        'home.card.find.desc': 'Ctrl+F 在当前会话消息流里查找并跳转。',
+        'home.card.rewind.desc': '把一条用户消息及之后内容撤回，原文回到输入框。',
+        'home.card.workspaceOrder.desc': '按最近对话时间自动排列左侧工作区；可置顶。',
+        'home.card.suggest.desc': '回合结束后在输入框上方推荐 3 条后续提示词。',
+        'home.card.optimize.desc': '把输入框草稿改写成更清晰的提示词，可撤销。',
+        'home.card.surgery.desc': '给 Agent 压缩上下文的工具：列出、预览、检索与替换旧范围。',
+        'home.card.planMode.desc': '自动进入 Plan 模式的提示词、触发与侧栏打开设置。',
+        'home.card.continue.desc': '临时故障中断后自动补发 continue 继续跑，支持名单模式。',
+        'home.card.notify.desc': '回合完成、中断、出错或提问时发声并可弹通知。',
+        'home.card.title.desc': '会话标题规则、来源显示与 Agent 命名指引。',
+        'home.card.conditional.desc': '满足条件时按需注入一段约定，条件不变时不重复。',
         'tab.simple': '简单功能',
-        'tab.find': '会话查找',
-        'tab.rewind': '会话撤回',
-        'tab.workspace': '工作区',
+        'tab.plan': '计划模式',
         'tab.continue': '中断继续',
         'tab.surgery': '上下文自压缩',
-        'tab.llm': 'LLM 体验优化',
-        'tabs.aria': '功能导航',
-        'tab.llmLoading': '正在加载 LLM 体验优化…',
-        'tab.llmError': 'LLM 体验优化加载失败：{error}',
-        'tab.surgeryLoading': '正在加载上下文自压缩…',
-        'tab.surgeryError': '上下文自压缩加载失败：{error}',
+        'tab.llm': 'LLM 辅助',
+        'tab.llmLoading': '正在加载 LLM 辅助…',
+        'tab.llmError': 'LLM 辅助加载失败：{error}',
+        'tab.surgeryLoading': '正在加载上下文压缩…',
+        'tab.surgeryError': '上下文压缩加载失败：{error}',
+        'tab.notify': '提示音',
+        'tab.notifyLoading': '正在加载提示音设置…',
+        'tab.notifyError': '提示音设置加载失败：{error}',
+        'tab.title': '会话标题',
+        'tab.titleLoading': '正在加载会话标题设置…',
+        'tab.titleError': '会话标题设置加载失败：{error}',
+        'tab.conditional': '条件规则',
+        'tab.conditionalLoading': '正在加载条件规则设置…',
+        'tab.conditionalError': '条件规则设置加载失败：{error}',
         localeFallback: 'locale 服务不可用：界面文案固定中文',
       },
       en: {
@@ -432,18 +502,49 @@ window.__ModuleLoader__.load({
         savedOff: 'Off',
         savedFeatureOn: 'On',
         savedFeatureOff: 'Off',
+        'home.nav': 'All features',
+        'home.group.simple': 'Simple',
+        'home.group.llm': 'Features that call an LLM',
+        'home.group.other': 'Other features',
+        'home.back': 'Back to home',
+        'home.enter': 'Open',
+        'home.open': 'Open {title}',
+        'home.statusOn': 'Enabled',
+        'home.statusOff': 'Disabled',
+        'home.count': '{on} / {total} enabled',
+        'home.card.suggest.title': 'Suggested follow-ups',
+        'home.card.optimize.title': 'Optimize prompt draft',
+        'home.card.openNative.desc': 'Deliverable and turn-end change cards: right-click opens the original file in the system default app.',
+        'home.card.turnChanges.desc': 'After a restart or reopening a session, old turns keep their changed-file cards.',
+        'home.card.find.desc': 'Ctrl+F searches the current conversation and jumps to matches.',
+        'home.card.rewind.desc': 'Withdraw a user message and everything after; the text returns to the composer.',
+        'home.card.workspaceOrder.desc': 'Orders workspaces by recent activity; pin to opt out.',
+        'home.card.suggest.desc': 'Suggests three follow-up prompts above the composer after a turn.',
+        'home.card.optimize.desc': 'Rewrites the composer draft into a clearer prompt, undoable.',
+        'home.card.surgery.desc': 'Gives the agent tools to list, preview, search, and compact old context ranges.',
+        'home.card.planMode.desc': 'Prompt, entry triggers, and sidebar behavior for automatic Plan mode.',
+        'home.card.continue.desc': 'Sends continue automatically after transient failures, with allow/deny lists.',
+        'home.card.notify.desc': 'Chimes and can toast when a turn finishes, is interrupted, fails, or asks a question.',
+        'home.card.title.desc': 'Session title rules, origin display, and agent naming guidance.',
+        'home.card.conditional.desc': 'Injects a block when conditions match; unchanged text is not re-injected.',
         'tab.simple': 'Simple',
-        'tab.find': 'Find',
-        'tab.rewind': 'Rewind',
-        'tab.workspace': 'Workspace',
+        'tab.plan': 'Plan mode',
         'tab.continue': 'Auto-continue',
         'tab.surgery': 'Context compaction',
-        'tab.llm': 'LLM experience',
-        'tabs.aria': 'Feature navigation',
-        'tab.llmLoading': 'Loading LLM experience…',
-        'tab.llmError': 'Failed to load LLM experience: {error}',
+        'tab.llm': 'LLM assist',
+        'tab.llmLoading': 'Loading LLM assist…',
+        'tab.llmError': 'Failed to load LLM assist: {error}',
         'tab.surgeryLoading': 'Loading context compaction…',
         'tab.surgeryError': 'Failed to load context compaction: {error}',
+        'tab.notify': 'Notify',
+        'tab.notifyLoading': 'Loading notification settings…',
+        'tab.notifyError': 'Failed to load notification settings: {error}',
+        'tab.title': 'Session title',
+        'tab.titleLoading': 'Loading session title settings…',
+        'tab.titleError': 'Failed to load session title settings: {error}',
+        'tab.conditional': 'Conditional rules',
+        'tab.conditionalLoading': 'Loading conditional rule settings…',
+        'tab.conditionalError': 'Failed to load conditional rule settings: {error}',
         localeFallback: 'locale service unavailable: UI text stays in Chinese',
       },
     }
@@ -456,6 +557,9 @@ window.__ModuleLoader__.load({
 
     // apply 前只有兜底值（内置中文）；宿主 locale 可用时替换为 bind(NS)。
     let t = (key, params) => fill(DICTS.zh[key] === undefined ? key : DICTS.zh[key], params)
+    /** 最近一次 apply 的客户端上下文，懒加载的设置页 chunk 挂载时复用。 */
+    let pluginCtx = null
+    let extraPanelsDisposed = false
 
     // ═══ 2. 纯函数 ═════════════════════════════════════════════════════
     /** 读元素 title 上的绝对路径；不是路径时返回 null。 */
@@ -554,6 +658,8 @@ window.__ModuleLoader__.load({
         'workspace-order': true,
         'interrupt-continue': true,
       },
+      /** 并入模块（notify / title / conditional）的启停摘要，由 /state 返回。 */
+      modules: {},
       continue: { enabled: true, retryCount: 0, maxRetries: 20, pending: false, last: null },
       /** 置顶的工作区 id，按置顶先后；右键菜单据此显示“置顶 / 取消置顶”。 */
       pinnedWorkspaces: [],
@@ -581,6 +687,7 @@ window.__ModuleLoader__.load({
           version: j.version || '',
           settings: { ...state.settings, ...(j.settings || {}) },
           features: j.features || state.features,
+          modules: j.modules || state.modules || {},
           pinnedWorkspaces: Array.isArray(j.pinnedWorkspaces) ? j.pinnedWorkspaces : state.pinnedWorkspaces,
           settingsPath: j.settingsPath || state.settingsPath,
           continue: j.continue || state.continue,
@@ -613,6 +720,7 @@ window.__ModuleLoader__.load({
           ...state,
           settings: { ...state.settings, ...(j.settings || {}) },
           features: j.features || state.features,
+          modules: j.modules || state.modules || {},
           settingsPath: j.settingsPath || state.settingsPath,
           continue: j.continue || state.continue,
           planPrompt: j.planPrompt || state.planPrompt,
@@ -834,6 +942,61 @@ window.__ModuleLoader__.load({
         return () => { llmPanelListeners.delete(setSnap) }
       }, [])
       return snap
+    }
+
+    // ── 并入三个原独立插件的设置面板：按标签首次激活时懒加载 chunk ──────────
+    const EXTRA_PANEL_DEFS = {
+      notify: { chunk: './client.notify.js' },
+      title: { chunk: './client.title.js' },
+      conditional: { chunk: './client.conditional.js' },
+    }
+    const extraPanels = {}
+    for (const id of Object.keys(EXTRA_PANEL_DEFS)) {
+      extraPanels[id] = { Component: null, error: null, loading: false, listeners: new Set() }
+    }
+    function extraPanelSnapshot (id) {
+      const panel = extraPanels[id]
+      return { Component: panel.Component, error: panel.error }
+    }
+    function setExtraPanel (id, Component, error) {
+      const panel = extraPanels[id]
+      if (!panel) return
+      panel.Component = typeof Component === 'function' ? Component : null
+      panel.error = typeof error === 'string' && error !== '' ? error : null
+      const snap = extraPanelSnapshot(id)
+      for (const fn of [...panel.listeners]) fn(snap)
+    }
+    function useExtraPanel (id) {
+      const [snap, setSnap] = useState(() => extraPanelSnapshot(id))
+      useEffect(() => {
+        const panel = extraPanels[id]
+        panel.listeners.add(setSnap)
+        setSnap(extraPanelSnapshot(id))
+        return () => { panel.listeners.delete(setSnap) }
+      }, [id])
+      return snap
+    }
+    function ensureExtraPanel (id) {
+      const def = EXTRA_PANEL_DEFS[id]
+      const panel = extraPanels[id]
+      if (!def || !panel || panel.loading || panel.Component || extraPanelsDisposed) return
+      if (typeof require !== 'function' || typeof require.async !== 'function') {
+        setExtraPanel(id, null, 'require.async unavailable')
+        return
+      }
+      panel.loading = true
+      require.async(def.chunk)
+        .then((mod) => {
+          panel.loading = false
+          if (extraPanelsDisposed) return
+          if (!mod || typeof mod.SettingsPanel !== 'function') throw new Error('SettingsPanel missing')
+          if (typeof mod.mount === 'function' && pluginCtx) mod.mount(pluginCtx)
+          setExtraPanel(id, mod.SettingsPanel, null)
+        })
+        .catch((error) => {
+          panel.loading = false
+          if (!extraPanelsDisposed) setExtraPanel(id, null, error && error.message ? error.message : String(error))
+        })
     }
 
     // ═══ 4. 样式（只用主题 token，全部带 fallback）══════════════════════
@@ -1127,44 +1290,6 @@ window.__ModuleLoader__.load({
       )
     }
 
-    /** 设置页顶部标签栏：切换式导航，选项为 `[[value, label], ...]`。 */
-    function TabBar ({ value, options, onChange }) {
-      const select = (index, list) => {
-        const item = options[index]
-        if (!item) return
-        onChange(item[0])
-        const tabs = list && typeof list.querySelectorAll === 'function'
-          ? list.querySelectorAll('[role="tab"]')
-          : []
-        const next = tabs[index]
-        if (next && typeof next.focus === 'function') next.focus()
-      }
-      const onKeyDown = (event, index) => {
-        let next = null
-        if (event.key === 'ArrowRight') next = (index + 1) % options.length
-        else if (event.key === 'ArrowLeft') next = (index - 1 + options.length) % options.length
-        else if (event.key === 'Home') next = 0
-        else if (event.key === 'End') next = options.length - 1
-        if (next === null) return
-        if (typeof event.preventDefault === 'function') event.preventDefault()
-        select(next, event.currentTarget && event.currentTarget.parentElement)
-      }
-      return h('div', { role: 'tablist', 'aria-label': t('tabs.aria'), style: S.tabBar },
-        options.map(([key, label], index) => h('button', {
-          key,
-          id: 'dsh-comfort-tab-' + key,
-          type: 'button',
-          role: 'tab',
-          className: TAB_CLASS,
-          'aria-selected': value === key ? 'true' : 'false',
-          'aria-controls': 'dsh-comfort-panel-' + key,
-          tabIndex: value === key ? 0 : -1,
-          style: S.tab(value === key),
-          onClick: () => onChange(key),
-          onKeyDown: (event) => onKeyDown(event, index),
-        }, label)))
-    }
-
     // 模板优先：通用键全部来自 S_BASE，这里只放本插件特有的结构样式。
     /** 操作键帽：把“右键”“左键”这类操作词从说明文字里挑出来，视觉上先看到它。 */
     const KEYCAP = {
@@ -1174,38 +1299,37 @@ window.__ModuleLoader__.load({
     }
     /** 键帽与文字同一行的容器。 */
     const KEYCAP_ROW = { display: 'inline-flex', alignItems: 'center', gap: '6px' }
-    /** 设置页顶部标签栏：横向通道条，窄宽度折行；激活标签用 2px 下缘指示线。 */
-    const TAB_BAR = {
-      display: 'flex',
-      alignItems: 'stretch',
-      flexWrap: 'wrap',
-      columnGap: '2px',
-      borderBottom: '1px solid ' + C.border,
-      minWidth: 0,
-    }
-    const TAB_CLASS = 'dsh-comfort-tab'
-    const TAB_PANEL = { display: 'grid', gap: '16px' }
-    const TAB_PANEL_HIDDEN = { display: 'none' }
+    /** 首页两列网格与详情面板切换样式（首页为功能目录，详情页顶部为返回首页导航）。 */
+    const PAGE_PANEL = { display: 'grid', gap: '16px' }
+    const PAGE_PANEL_HIDDEN = { display: 'none' }
     const S = {
       ...S_BASE,
-      tabBar: TAB_BAR,
-      tab: (active) => ({
-        padding: '8px 8px',
-        border: 0,
-        borderBottom: '2px solid ' + (active ? C.accent : 'transparent'),
-        background: 'transparent',
-        color: active ? C.text : C.dim,
-        fontSize: '13px',
-        lineHeight: 1.45,
-        fontWeight: active ? 600 : 400,
+      pagePanel: PAGE_PANEL,
+      pagePanelHidden: PAGE_PANEL_HIDDEN,
+      homeView: { display: 'grid', gap: '18px' },
+      homeGroup: { display: 'grid', gap: '10px' },
+      homeGroupHead: { display: 'flex', alignItems: 'baseline', gap: '8px', flexWrap: 'wrap' },
+      homeGroupTitle: { fontSize: '14px', fontWeight: 600, margin: 0, lineHeight: 1.4 },
+      homeGroupCount: { marginLeft: 'auto', fontSize: '12px', color: C.dim, fontVariantNumeric: 'tabular-nums' },
+      homeGrid: { display: 'grid', gap: '12px', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))' },
+      homeCard: {
+        ...P.card,
+        textAlign: 'left',
         cursor: 'pointer',
-        whiteSpace: 'nowrap',
-        flex: '0 0 auto',
+        background: 'transparent',
+        color: C.text,
         fontFamily: 'inherit',
-        transition: motion('color 120ms ease, border-color 120ms ease'),
-      }),
-      tabPanel: TAB_PANEL,
-      tabPanelHidden: TAB_PANEL_HIDDEN,
+        width: '100%',
+        alignContent: 'start',
+      },
+      homeCardTitle: { fontSize: '14px', fontWeight: 600, lineHeight: 1.4 },
+      homeCardDesc: { fontSize: '12.5px', lineHeight: 1.6, color: C.dim },
+      homeCardFoot: { display: 'flex', alignItems: 'baseline', gap: '8px' },
+      homeCardStatus: { fontSize: '12px', color: C.dim, flex: '1 1 auto' },
+      homeCardEnter: { fontSize: '12px', color: C.text, fontWeight: 500, whiteSpace: 'nowrap' },
+      detailNav: { display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' },
+      detailBack: { ...S_BASE.link },
+      detailTitle: { fontSize: '14px', fontWeight: 600, margin: 0, lineHeight: 1.4 },
       planPrompt: { ...S_BASE.textarea, minHeight: '180px' },
       promptBar: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', justifyContent: 'space-between' },
     }
@@ -1216,19 +1340,6 @@ window.__ModuleLoader__.load({
     }
 
     // ═══ 5. 设置页（slot: settings.section）═════════════════════════════
-    /** 标签栏的 hover 颜色：内联样式写不了 :hover；过渡由 S.tab 的 motion() 处理。 */
-    const SETTINGS_STYLE_ID = 'dsh-comfort-settings-style'
-
-    function ensureSettingsStyle () {
-      if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return
-      if (typeof document.head === 'undefined' || typeof document.createElement !== 'function') return
-      if (document.getElementById(SETTINGS_STYLE_ID) !== null) return
-      const style = document.createElement('style')
-      style.id = SETTINGS_STYLE_ID
-      style.textContent = `.${TAB_CLASS}:hover { color: ${C.text}; }`
-      document.head.appendChild(style)
-    }
-
     /** 设置页导航图标：圆环 + 四向刻度（表示“舒适度调节”，跟随 currentColor）。 */
     function SettingsIcon ({ size }) {
       const px = Number(size) || 18
@@ -1270,8 +1381,19 @@ window.__ModuleLoader__.load({
 
     function SettingsCard () {
       const s = useStore()
-      const [tab, setTab] = useState(SETTINGS_TABS[0][0])
+      const [view, setView] = useState('home')
+      const viewTopRef = useRef(null)
       const llmPanel = useLlmPanel()
+      const notifyPanel = useExtraPanel('notify')
+      const titlePanel = useExtraPanel('title')
+      const conditionalPanel = useExtraPanel('conditional')
+      useEffect(() => {
+        if (Object.prototype.hasOwnProperty.call(EXTRA_PANEL_DEFS, view)) ensureExtraPanel(view)
+      }, [view])
+      useEffect(() => {
+        const node = viewTopRef.current
+        if (node && typeof node.scrollIntoView === 'function') node.scrollIntoView({ block: 'start' })
+      }, [view])
       const [msg, setMsg] = useState(null)
       /** 滑条拖动中的本地值（按配置键）：轮询回来之前以它为准，避免拖到一半被旧值弹回。 */
       const [preview, setPreview] = useState({})
@@ -1415,7 +1537,8 @@ window.__ModuleLoader__.load({
 
       const enabled = Boolean(s.settings.enabled)
       const features = s.features || {}
-      const activeCount = Object.values(features).filter(Boolean).length
+      const moduleStates = s.modules || {}
+      const activeCount = Object.values(features).filter(Boolean).length + Object.values(moduleStates).filter(Boolean).length
       const statusText = s.error ? t('statusError', { error: s.error })
         : s.loading ? t('statusLoading')
           : enabled ? t('statusActive', { count: activeCount })
@@ -1497,16 +1620,70 @@ window.__ModuleLoader__.load({
         })
       }
 
-      const tabOptions = SETTINGS_TABS.map(([id, labelKey]) => [id, t(labelKey)])
-      /** 标签面板常驻 DOM、只切显示：保留未提交草稿，并让渲染测试覆盖全部分支。 */
-      const tabPanel = (id, children) => h('div', {
+      const pageLabel = (id) => {
+        const item = SETTINGS_PAGES.find(([pageId]) => pageId === id)
+        return item ? t(item[1]) : ''
+      }
+      const cardActive = (card) => card.source === 'module'
+        ? Boolean(moduleStates[card.stateKey])
+        : Boolean(features[card.stateKey])
+      const cardStatusText = (card) => s.loading
+        ? t('statusLoading')
+        : cardActive(card) ? t('home.statusOn') : t('home.statusOff')
+      const homeCard = (card) => {
+        const title = t(card.titleKey)
+        return h('button', {
+          key: card.id,
+          type: 'button',
+          style: S.homeCard,
+          'data-comfort-home-card': card.id,
+          'data-comfort-page': card.page,
+          'aria-label': t('home.open', { title }),
+          onClick: () => setView(card.page),
+        },
+          h('span', { style: S.homeCardTitle }, title),
+          h('span', { style: S.homeCardDesc }, t(card.descKey)),
+          h('span', { style: S.homeCardFoot },
+            h('span', { style: S.homeCardStatus }, cardStatusText(card)),
+            h('span', { style: S.homeCardEnter }, t('home.enter') + ' >'),
+          ),
+        )
+      }
+      const groupCount = (group) => {
+        if (s.loading) return ''
+        const on = group.cards.filter(cardActive).length
+        return t('home.count', { on: String(on), total: String(group.cards.length) })
+      }
+      const homePanel = h('div', {
+        key: 'panel-home',
+        id: 'dsh-comfort-panel-home',
+        role: 'region',
+        'aria-label': t('home.nav'),
+        hidden: view !== 'home',
+        style: view === 'home' ? S.homeView : S.pagePanelHidden,
+      }, HOME_GROUPS.map((group) => {
+        const count = groupCount(group)
+        return h('section', { key: group.id, style: S.homeGroup },
+          h('div', { style: S.homeGroupHead },
+            h('h4', { style: S.homeGroupTitle }, t(group.titleKey)),
+            count ? h('span', { style: S.homeGroupCount }, count) : null,
+          ),
+          h('div', { style: S.homeGrid }, group.cards.map(homeCard)),
+        )
+      }))
+      /** 详情面板常驻 DOM、只切显示：保留未提交草稿，并让渲染测试覆盖全部分支。 */
+      const pagePanel = (id, children) => h('div', {
         key: 'panel-' + id,
         id: 'dsh-comfort-panel-' + id,
-        role: 'tabpanel',
-        'aria-labelledby': 'dsh-comfort-tab-' + id,
-        hidden: tab !== id,
-        style: tab === id ? S.tabPanel : S.tabPanelHidden,
+        role: 'region',
+        'aria-label': pageLabel(id),
+        hidden: view !== id,
+        style: view === id ? S.pagePanel : S.pagePanelHidden,
       }, children)
+      const extraPanelNode = (id, snap) => snap.Component
+        ? h(snap.Component, { globalEnabled: enabled })
+        : h('p', { style: S.hint, role: snap.error ? 'alert' : undefined },
+            snap.error ? t('tab.' + id + 'Error', { error: snap.error }) : t('tab.' + id + 'Loading'))
 
       return h(Page, {
         title: t('title'),
@@ -1523,110 +1700,120 @@ window.__ModuleLoader__.load({
         ),
         footer: t('footer', { path: s.settingsPath || '~/.dsh/dsh-comfort.json' }),
         children: [
+          h('div', { key: 'view-top', ref: viewTopRef, 'aria-hidden': 'true' }),
           msg ? h(StatusLine, { state: msg.bad ? 'error' : 'saved', text: msg.text }) : null,
-          h(TabBar, { value: tab, options: tabOptions, onChange: setTab }),
-          tabPanel('simple', [
+          homePanel,
+          view !== 'home' ? h('div', { key: 'detail-nav', style: S.detailNav },
+            h('button', {
+              type: 'button',
+              style: S.detailBack,
+              'data-comfort-home-back': '',
+              onClick: () => setView('home'),
+            }, t('home.back')),
+            h('h4', { style: S.detailTitle }, pageLabel(view)),
+          ) : null,
+          pagePanel('simple', [
             featureCard('open-native', null, h('span', { style: KEYCAP_ROW },
               h(Keycap, null, t('key.rightClick')),
               h('span', null, t('feature.openNative.titleShort')),
             )),
             featureCard('turn-changes'),
-            h(Card, {
-              key: 'plan-mode',
-              title: t('planMode.cardTitle'),
-              desc: t('planMode.cardDesc'),
-              children: h(Stack, { gap: '12px' },
-                h(Row, {
-                  title: t('feature.planAutoEnter.title'),
-                  desc: t('feature.planAutoEnter.desc'),
-                  control: featureToggle('planAutoEnterEnabled', 'feature.planAutoEnter.title'),
+            featureCard('find', h(Stack, { gap: '12px' },
+              h(Row, {
+                title: t('feature.find.list'),
+                desc: t('feature.find.listDesc'),
+                control: featureToggle('findList', 'feature.find.list'),
+              }),
+              numberSlider(
+                'findListLimit', 'feature.find.listLimit', 'feature.find.listLimitHint',
+                20, 500, DEFAULT_FIND_LIST_LIMIT, 'find.listLimitValue', !Boolean(s.settings.findList),
+              ),
+              numberSlider(
+                'findContextChars', 'feature.find.contextChars', 'feature.find.contextCharsHint',
+                20, 200, DEFAULT_FIND_CONTEXT_CHARS, 'find.contextCharsValue', !Boolean(s.settings.findList),
+              ),
+            )),
+            featureCard('rewind', h(Stack, { gap: '12px' },
+              h(Row, {
+                title: t('feature.rewind.confirm'),
+                desc: t('feature.rewind.confirmDesc'),
+                control: featureToggle('rewindConfirm', 'feature.rewind.confirm'),
+              }),
+              h(Row, {
+                title: t('feature.rewindRestore.title'),
+                desc: t('feature.rewindRestore.desc'),
+                control: featureToggle('rewindRestoreFiles', 'feature.rewindRestore.title'),
+              }),
+              numberSlider(
+                'rewindMaxFileMB', 'feature.rewindRestore.maxSize', 'feature.rewindRestore.maxSizeHint',
+                1, 256, DEFAULT_MAX_FILE_MB, 'feature.rewindRestore.maxSizeValue',
+                !Boolean(s.settings.rewindRestoreFiles),
+              ),
+            )),
+            featureCard('workspace-order', h(Stack, { gap: '12px' },
+              h(Row, {
+                title: t('feature.workspaceOrder.pauseOnHover'),
+                desc: t('feature.workspaceOrder.pauseOnHoverDesc'),
+                control: featureToggle('autoOrderPauseOnHover', 'feature.workspaceOrder.pauseOnHover'),
+              }),
+              h(Row, {
+                title: t('feature.workspaceOrder.turnEndOnly'),
+                desc: t('feature.workspaceOrder.turnEndOnlyDesc'),
+                control: featureToggle('autoOrderTurnEndOnly', 'feature.workspaceOrder.turnEndOnly'),
+              }),
+            )),
+          ]),
+          pagePanel('plan-mode', h(Card, {
+            key: 'plan-mode',
+            title: t('planMode.cardTitle'),
+            desc: t('planMode.cardDesc'),
+            children: h(Stack, { gap: '12px' },
+              h(Row, {
+                title: t('feature.planAutoEnter.title'),
+                desc: t('feature.planAutoEnter.desc'),
+                control: featureToggle('planAutoEnterEnabled', 'feature.planAutoEnter.title'),
+              }),
+              h(Row, {
+                title: t('feature.planAutoEnter.noAutoSidebar'),
+                desc: t('feature.planAutoEnter.noAutoSidebarDesc'),
+                control: featureToggle('planSuppressSidebarOpen', 'feature.planAutoEnter.noAutoSidebar'),
+              }),
+              h('div', { style: S.field },
+                h('div', { style: S.sliderHead },
+                  h('span', { style: S.rowTitle }, t('planMode.prompt')),
+                  h('span', { style: S.hint }, t('planMode.promptChars', {
+                    count: String(planPromptValue.length),
+                    max: String(planPromptMax),
+                  })),
+                ),
+                h('textarea', {
+                  rows: 10,
+                  style: S.planPrompt,
+                  value: planPromptValue,
+                  maxLength: planPromptMax,
+                  spellCheck: false,
+                  'aria-label': t('planMode.prompt'),
+                  'data-comfort-plan-prompt': '',
+                  onChange: (e) => setPlanPromptDraft(e.target.value),
+                  onBlur: savePlanPromptDraft,
                 }),
-                h(Row, {
-                  title: t('feature.planAutoEnter.noAutoSidebar'),
-                  desc: t('feature.planAutoEnter.noAutoSidebarDesc'),
-                  control: featureToggle('planSuppressSidebarOpen', 'feature.planAutoEnter.noAutoSidebar'),
-                }),
-                h('div', { style: S.field },
-                  h('div', { style: S.sliderHead },
-                    h('span', { style: S.rowTitle }, t('planMode.prompt')),
-                    h('span', { style: S.hint }, t('planMode.promptChars', {
-                      count: String(planPromptValue.length),
-                      max: String(planPromptMax),
-                    })),
-                  ),
-                  h('textarea', {
-                    rows: 10,
-                    style: S.planPrompt,
-                    value: planPromptValue,
-                    maxLength: planPromptMax,
-                    spellCheck: false,
-                    'aria-label': t('planMode.prompt'),
-                    'data-comfort-plan-prompt': '',
-                    onChange: (e) => setPlanPromptDraft(e.target.value),
-                    onBlur: savePlanPromptDraft,
-                  }),
-                  h('span', { style: S.hint }, t('planMode.promptHint')),
-                  h('div', { style: S.promptBar },
-                    h('button', {
-                      type: 'button',
-                      style: S.btn(resetPlanPromptDisabled),
-                      disabled: resetPlanPromptDisabled,
-                      'data-comfort-plan-prompt-reset': '',
-                      onMouseDown: (e) => {
-                        if (e && typeof e.preventDefault === 'function') e.preventDefault()
-                      },
-                      onClick: resetPlanPrompt,
-                    }, t('planMode.promptReset')),
-                  ),
+                h('span', { style: S.hint }, t('planMode.promptHint')),
+                h('div', { style: S.promptBar },
+                  h('button', {
+                    type: 'button',
+                    style: S.btn(resetPlanPromptDisabled),
+                    disabled: resetPlanPromptDisabled,
+                    'data-comfort-plan-prompt-reset': '',
+                    onMouseDown: (e) => {
+                      if (e && typeof e.preventDefault === 'function') e.preventDefault()
+                    },
+                    onClick: resetPlanPrompt,
+                  }, t('planMode.promptReset')),
                 ),
               ),
-            }),
-          ]),
-          tabPanel('find', featureCard('find', h(Stack, { gap: '12px' },
-            h(Row, {
-              title: t('feature.find.list'),
-              desc: t('feature.find.listDesc'),
-              control: featureToggle('findList', 'feature.find.list'),
-            }),
-            numberSlider(
-              'findListLimit', 'feature.find.listLimit', 'feature.find.listLimitHint',
-              20, 500, DEFAULT_FIND_LIST_LIMIT, 'find.listLimitValue', !Boolean(s.settings.findList),
             ),
-            numberSlider(
-              'findContextChars', 'feature.find.contextChars', 'feature.find.contextCharsHint',
-              20, 200, DEFAULT_FIND_CONTEXT_CHARS, 'find.contextCharsValue', !Boolean(s.settings.findList),
-            ),
-          ))),
-          tabPanel('rewind', featureCard('rewind', h(Stack, { gap: '12px' },
-            h(Row, {
-              title: t('feature.rewind.confirm'),
-              desc: t('feature.rewind.confirmDesc'),
-              control: featureToggle('rewindConfirm', 'feature.rewind.confirm'),
-            }),
-            h(Row, {
-              title: t('feature.rewindRestore.title'),
-              desc: t('feature.rewindRestore.desc'),
-              control: featureToggle('rewindRestoreFiles', 'feature.rewindRestore.title'),
-            }),
-            numberSlider(
-              'rewindMaxFileMB', 'feature.rewindRestore.maxSize', 'feature.rewindRestore.maxSizeHint',
-              1, 256, DEFAULT_MAX_FILE_MB, 'feature.rewindRestore.maxSizeValue',
-              !Boolean(s.settings.rewindRestoreFiles),
-            ),
-          ))),
-          tabPanel('workspace-order', featureCard('workspace-order', h(Stack, { gap: '12px' },
-            h(Row, {
-              title: t('feature.workspaceOrder.pauseOnHover'),
-              desc: t('feature.workspaceOrder.pauseOnHoverDesc'),
-              control: featureToggle('autoOrderPauseOnHover', 'feature.workspaceOrder.pauseOnHover'),
-            }),
-            h(Row, {
-              title: t('feature.workspaceOrder.turnEndOnly'),
-              desc: t('feature.workspaceOrder.turnEndOnlyDesc'),
-              control: featureToggle('autoOrderTurnEndOnly', 'feature.workspaceOrder.turnEndOnly'),
-            }),
-          ))),
-          tabPanel('interrupt-continue', featureCard('interrupt-continue', h(Stack, { gap: '12px' },
+          })),
+          pagePanel('interrupt-continue', featureCard('interrupt-continue', h(Stack, { gap: '12px' },
             numberSlider(
               'continueMaxRetries', 'feature.continue.maxRetries', 'feature.continue.maxRetriesHint',
               1, 100, 20, 'feature.continue.maxRetriesValue', !Boolean(s.settings.continueEnabled),
@@ -1684,14 +1871,17 @@ window.__ModuleLoader__.load({
             })),
             h('span', { style: S.hint }, lastContinueText),
           ))),
-          tabPanel('surgery', llmPanel.Component
+          pagePanel('surgery', llmPanel.Component
             ? h(llmPanel.Component, { view: 'surgery' })
             : h('p', { style: S.hint, role: llmPanel.error ? 'alert' : undefined },
                 llmPanel.error ? t('tab.surgeryError', { error: llmPanel.error }) : t('tab.surgeryLoading'))),
-          tabPanel('llm', llmPanel.Component
+          pagePanel('llm', llmPanel.Component
             ? h(llmPanel.Component, { view: 'llm' })
             : h('p', { style: S.hint, role: llmPanel.error ? 'alert' : undefined },
                 llmPanel.error ? t('tab.llmError', { error: llmPanel.error }) : t('tab.llmLoading'))),
+          pagePanel('notify', extraPanelNode('notify', notifyPanel)),
+          pagePanel('title', extraPanelNode('title', titlePanel)),
+          pagePanel('conditional', extraPanelNode('conditional', conditionalPanel)),
         ],
       })
     }
@@ -1795,6 +1985,9 @@ window.__ModuleLoader__.load({
     }
 
     function apply (ctx) {
+      pluginCtx = ctx
+      extraPanelsDisposed = false
+      ctx.effect(() => () => { extraPanelsDisposed = true }, 'dsh-comfort-extra-panels')
       // 界面文案接入宿主 locale；缺服务时退回内置中文，不让整块 UI 崩掉。
       if (ctx.locale && typeof ctx.locale.register === 'function' && typeof ctx.locale.bind === 'function') {
         ctx.effect(() => ctx.locale.register(NS, DICTS), 'dsh-comfort-dicts')
@@ -1802,16 +1995,6 @@ window.__ModuleLoader__.load({
       } else {
         console.warn(LOG, t('localeFallback'))
       }
-
-      // 设置页标签栏的 hover 规则（inline style 无法表达 :hover）
-      ctx.effect(() => {
-        ensureSettingsStyle()
-        return () => {
-          if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return
-          const style = document.getElementById(SETTINGS_STYLE_ID)
-          if (style !== null) style.remove()
-        }
-      }, 'dsh-comfort-settings-style')
 
       // 原生打开：0.3.0 用 remote.desktopFiles；旧宿主没有该命名空间，回调不执行，走旧通道兜底
       desktopFiles = null

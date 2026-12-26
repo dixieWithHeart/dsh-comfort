@@ -1,8 +1,8 @@
 # dsh-comfort · 多功能质量改善
 
-把日常操作里最费手的事收进一个插件：**右键交付卡片或改动卡用系统默认程序打开**、**Ctrl+F 会话内查找**、**每条用户消息旁的撤回按钮**、**工作区自动排序**、**历史轮改动文件**、**回合中断后自动继续**，以及并入的 **LLM 体验优化**（推荐继续提示词、优化输入提示词、上下文自压缩）。左键保留宿主自己的预览与审阅。
+把日常操作里最费手的事收进一个插件：**右键交付卡片或改动卡用系统默认程序打开**、**Ctrl+F 会话内查找**、**每条用户消息旁的撤回按钮**、**工作区自动排序**、**历史轮改动文件**、**回合中断后自动继续**、**提示音与系统通知**、**会话标题规则**、**条件规则**，以及并入的 **LLM 体验优化**（推荐继续提示词、优化输入提示词、上下文自压缩）。左键保留宿主自己的预览与审阅。
 
-设置页只有一个导航项（设置 →“多功能质量改善”），页头右侧是总开关，标签栏按功能分为“简单功能 / 会话查找 / 会话撤回 / 工作区 / 中断继续 / 上下文自压缩 / LLM 体验优化”七个切换标签；每个功能独立开关，关掉总开关只停动作，设置页仍可打开。原独立插件 `dsh-comfort-by-llm` 已于 2026-12-24 并入本插件并归档到 `plugins\_archive\dsh-comfort-by-llm`，无需再同时安装。
+设置页只有一个导航项（设置 →“多功能质量改善”），页头右侧是总开关。首页以两列卡片展示全部 13 项功能，分三组小标题：“简单功能”（打开原文件 / 历史轮改动文件 / 会话内查找 / 会话撤回 / 工作区自动排序）、“调用 LLM 的功能”（推荐继续提示词 / 优化输入提示词 / 上下文自压缩）、“其他功能”（自动进入计划模式 / 中断继续 / 提示音 / 会话标题 / 条件规则）；点击卡片进入对应详情页（共 8 个详情页：简单功能 / 计划模式 / 中断继续 / 上下文自压缩 / LLM 辅助 / 提示音 / 会话标题 / 条件规则），详情页顶部“返回首页”回到卡片目录，不再显示标签栏。每个功能独立开关，关掉页头总开关只停动作，设置页仍可打开。原独立插件 `dsh-comfort-by-llm`、`dsh-notify-chime`、`dsh-session-title-rules`、`dsh-conditional-rules` 已分别并入本插件并归档到 `plugins\_archive\`，无需再同时安装。
 
 ## 安装
 
@@ -29,16 +29,16 @@ dsh plugin --profile desktop add dsh-comfort
 | 撤回时恢复文件 | 关 | 只恢复该回合改过的文本文件；二进制与 shell 直写不覆盖。默认关，误恢复会覆盖你后来的修改 |
 | 工作区自动排序 | 开 | 按最近一次对话时间排列左侧工作区；宿主 `workspaces.insertBefore` 持久化，刷新与重启保持。鼠标停在侧栏列表上时暂停（可关）；可切换为只在回合结束时排序 |
 | 工作区不自动排序 | — | 项目右键菜单“不自动排序”：该项目固定在最前并停止参与按时间的排序；再点“恢复自动排序”放回自动排序 |
-| 历史轮改动文件 | 开 | 宿主摘要只在内存；DSH 重启或会话重开后，旧轮次的改动卡仍能列出文件名与增删行数，点击打开；设置页“简单功能”内可关闭显示（只隐藏持久卡片，已保存记录保留） |
+| 历史轮改动文件 | 开 | 宿主摘要只在内存；DSH 重启或会话重开后，旧轮次的改动卡仍能列出文件名与增删行数，点击打开；设置页“简单功能”详情页内可关闭显示（只隐藏持久卡片，已保存记录保留） |
 | 中断继续 | 开 | 回合因临时故障（超时 / 限流 / 服务器错误 / 网络错误 / 空响应 / 流提前结束）中断后自动补发 `continue`；默认白名单，可切黑名单；余额或配额不足等终态默认不续跑；同一会话连续失败上限默认 20 次，成功或手动发消息后重置 |
 | 推荐继续提示词 | 开 | 回合结束后复用当前会话完整对话前缀生成 3 条后续提示词，在输入框上方展示；点一条填入输入框（不发送）；`suggestMaxChars` 控制每条长度（默认 32，8–64）；可关自动生成改手动；模型固定跟随当前会话 |
 | 优化输入提示词 | 开 | 发送按钮前“优化”按钮按“目标 / 对象或范围 / 当前问题 / 期望结果”改写草稿并替换，可撤销 30 秒；可跟随当前会话或指定 DSH 模型目录中的模型 |
 | 上下文自压缩 | 开 | 六个 Agent 工具（`context_compact_sessions` / `list` / `read` / `apply` / `search` / `original`）：只读分段、可选预览正文、确认删减影响后由 Agent 亲自写摘要替换旧范围；支持跨会话手术、跨会话写入要求目标空闲；被压缩原文可检索/回读，日志不删 |
-| 自动进入计划模式 | 开（需 personal preset） | 模型工具 `enter_plan_mode`：在顶层 Agent 的人类直接轮次、尚未开始改动且无 goal 冲突时调用官方 `ctx.planMode.set(agent, true)` 进入 Plan 模式；需 preset 的 `planning` 组加载子入口 `dsh-comfort/plan-auto-enter`；可在设置页“简单功能 → 计划模式”关闭，关闭后动态注销工具；计划模式提示词与侧栏自动打开开关见下 |
+| 自动进入计划模式 | 开（需 personal preset） | 模型工具 `enter_plan_mode`：在顶层 Agent 的人类直接轮次、尚未开始改动且无 goal 冲突时调用官方 `ctx.planMode.set(agent, true)` 进入 Plan 模式；需 preset 的 `planning` 组加载子入口 `dsh-comfort/plan-auto-enter`；可在设置页“计划模式”详情页关闭，关闭后动态注销工具；计划模式提示词与侧栏自动打开开关见下 |
 
 ### LLM 体验优化（原 `dsh-comfort-by-llm`）
 
-推荐继续提示词与优化输入提示词在设置页“LLM 体验优化”标签内，受 LLM 段总开关 `llmEnabled`（原 `enabled`）与页面总开关 `enabled` 共同控制；上下文自压缩已独立为“上下文自压缩”标签，只受页面总开关与 `surgeryEnabled` 控制，不受 `llmEnabled` 影响。
+推荐继续提示词与优化输入提示词在设置页“LLM 辅助”详情页内（首页“调用 LLM 的功能”组），受 LLM 段总开关 `llmEnabled`（原 `enabled`）与页面总开关 `enabled` 共同控制；上下文自压缩已独立为“上下文自压缩”详情页，只受页面总开关与 `surgeryEnabled` 控制，不受 `llmEnabled` 影响。
 
 - **推荐继续提示词**：Host 复用当前会话活 Agent/Session 的完整对话前缀（`session.deriveMessages()` + `requestHeader().tools` + `session.toolHistory()` + `sessionId`），在末尾追加 request-only 用户指令生成 3 条 JSON 字符串数组建议；不设 `system`、不写会话、不进入上下文；找不到活会话返回 `session-not-live`（404）。请求与官方 `compaction-basic` 摘要请求同款，可复用上游 KV 缓存。缓存按 `sessionId + 最后 turn/end seq + 字数上限 + 提示词` 放内存（最多 200 会话）；自动模式在新回合结束后请求，手动模式点“推荐下一步”，“换一批”带 `force:true`。草稿非空 / 回合运行中 / 输入处理中时建议区只做视觉隐藏并保留占位；对话区距底部超过 24px 淡出、回到 24px 内淡入。
 - **优化输入提示词**：只把草稿文本发给模型（不带会话上下文），返回后剥掉外层代码围栏；单次草稿上限 12000 字、输出上限 16000 字符；返回前草稿变化或会话切换则丢弃不覆盖；含 `@` 引用的草稿禁用。模型配置（`optimizeModelSource` / `optimizeProvider` / `optimizeModel` / `optimizeReasoningEffort`）在“优化输入提示词”卡片内的“模型配置”区选择，默认跟随当前会话，可指定 `remote.models.catalog()` 中的 provider / 模型 / 推理强度；失效直接报 `configured-model-unavailable`（503），不静默回退。辅助调用带 `sessionId`（推荐用活会话 id；优化用请求里的会话 id，缺省 `dsh-comfort-llm-<uuid>`）；超时 60 秒（客户端 90 秒）。
@@ -50,9 +50,9 @@ dsh plugin --profile desktop add dsh-comfort
 
 只在 `personal` preset 的 `planning` 组挂载（preset 行 `name: 'dsh-comfort/plan-auto-enter'`，与 `@deepseek-ai/dsh-plan-mode` 同级；`ctx.planMode` 在该组内隔离，profile 侧的 dsh-comfort 宿主行看不到它）。不新增独立插件包，也不修改官方 `plan-mode` / `/plan` / `exit_plan_mode`。
 
-可在设置页“简单功能 → 计划模式”内开关“自动进入计划模式”（`planAutoEnterEnabled`，默认开）；关闭或页面总开关关闭时，子入口通过设置广播即时注销 `enter_plan_mode`，执行时也兜底返回 `disabled`，无需重启 DSH。
+可在设置页“计划模式”详情页内开关“自动进入计划模式”（`planAutoEnterEnabled`，默认开）；关闭或页面总开关关闭时，子入口通过设置广播即时注销 `enter_plan_mode`，执行时也兜底返回 `disabled`，无需重启 DSH。
 
-**计划模式提示词**：设置页“简单功能 → 计划模式”文本框（`planAutoEnterPrompt`，留空=内置默认，上限 8000 字符；默认文本见 `src\plan-prompt.js`）。默认只含保守的进入触发规则（复杂且需对齐多处需求 / 用户明确要求先计划 / 返工成本高；拿不准不自动进入），不含详细计划习惯。子入口以 `systemPrompt.context`（名称 `dsh-comfort:plan-auto-enter`，order 120）注入，失焦保存后下一次模型请求生效，无需重启 DSH。进入 Plan 模式后的规则：普通用户由 DSH 官方 `plan:policy` 提供；本项目 personal preset 因 `complete: true` 会裁掉该段，故由 `appendix.zh.md` A.5 指向 `Plan模式行动指南.md`；本机也可在设置页覆盖提示词。关闭自动进入开关时仍注入提示词并明确提示工具已关闭；页面总开关关闭时不注入。
+**计划模式提示词**：设置页“计划模式”详情页文本框（`planAutoEnterPrompt`，留空=内置默认，上限 8000 字符；默认文本见 `src\plan-prompt.js`）。默认只含保守的进入触发规则（复杂且需对齐多处需求 / 用户明确要求先计划 / 返工成本高；拿不准不自动进入），不含详细计划习惯。子入口以 `systemPrompt.context`（名称 `dsh-comfort:plan-auto-enter`，order 120）注入，失焦保存后下一次模型请求生效，无需重启 DSH。进入 Plan 模式后的规则：普通用户由 DSH 官方 `plan:policy` 提供；本项目 personal preset 因 `complete: true` 会裁掉该段，故由 `appendix.zh.md` A.5 指向 `Plan模式行动指南.md`；本机也可在设置页覆盖提示词。关闭自动进入开关时仍注入提示词并明确提示工具已关闭；页面总开关关闭时不注入。
 
 **不自动在侧边栏打开计划**：客户端开关（`planSuppressSidebarOpen`，默认 `false` = 保持宿主原逻辑）。开启后由 `client.plan-sidebar.js` 在 `sidebarRight.openResource` 外层拦截“无用户点击触发”的计划资源打开（`dsh-resource://plan/...` 与 `dsh-resource://plan-review/...`）；手动点击计划卡片或“查看全文”仍正常打开。
 
@@ -136,9 +136,18 @@ DSH 自带的 `dsh-llm-retry` 已在回合内重试 `EMPTY_RESPONSE`、`INVALID_
 
 折叠块只认宿主的可展开折叠（`hidden="until-found"`）：整轮过程、过程分组、思维链摘要行都属这一类。展开靠向块元素派发 `beforematch`，由宿主的 `useSearchableHidden` 完成；展开四层后仍被遮住就停止，红字提示“折叠块没有展开”，控制台打印 `[dsh-comfort:find] 跳转诊断`。
 
+### 并入的提示音 / 会话标题 / 条件规则（0.30.0）
+
+原三个独立插件自 2026-12-25 起并入本插件，设置页首页“其他功能”组下新增对应三张卡片，点击后进入各自详情页；旧源码归档在 `plugins\_archive\`，旧 npm / GitHub 仓库保留但不再加载。
+
+- **提示音**：事件提示音（finished / interrupted / error / question / approval / plan-review / goal-blocked / job-failed）、六套内置音色 + 自定义 WAV/MP3/M4A 上传、静音当前会话、系统通知；音效资源在 `assets/`，设置保存在 `dsh-comfort.json` 的 `notify` 命名空间；数据目录 `~/.dsh/dsh-comfort-sounds/`（旧 `dsh-notify-chime-sounds/` 自动复制迁移）。
+- **会话标题**：`session_title` 工具（get / set / check / history）与 `titleAudit` 投影、标题质量检查与审计；设置保存在 `title` 命名空间，审计写入 `~/.dsh/dsh-comfort-title-audit.json`（旧 `dsh-session-title-audit.json` 自动回退读取并迁移）；`session-title-guidance` 上下文保留。
+- **条件规则**：`cond_inject` 工具、条件注入引擎与规则试算/统计/最近注入；设置保存在 `conditional` 命名空间，统计写入 `~/.dsh/dsh-comfort-conditional-stats.json`（旧 `dsh-conditional-rules-stats.json` 回退并迁移）；`conditional-inject-notice`（order 121）与 `conditional-inject`（order 122）上下文保留。
+- **兼容**：旧 `dsh-notify-chime.json` / `dsh-session-title-rules.json` / `dsh-conditional-rules.json` 首次加载时自动复制进 `dsh-comfort.json`（不覆盖已有命名空间，旧文件保留原样）；路由为 `/api/dsh-comfort/notify/*`、`/api/dsh-comfort/title/*`、`/api/dsh-comfort/rules/*`；`/api/dsh-comfort/state` 的 `modules` 给出三模块状态；页头总开关关闭时三模块动作同时停用（各模块内部开关仍可单独设置）。
+
 ## 配置
 
-设置页：设置 →“多功能质量改善”。页头右侧为总开关，下方七个切换标签（简单功能 / 会话查找 / 会话撤回 / 工作区 / 中断继续 / 上下文自压缩 / LLM 体验优化）；**改动即时保存**，没有保存按钮。
+设置页：设置 →“多功能质量改善”。页头右侧为总开关；首页为 13 张功能卡片（三组：简单功能 / 调用 LLM 的功能 / 其他功能），点击进入 8 个详情页（简单功能 / 计划模式 / 中断继续 / 上下文自压缩 / LLM 辅助 / 提示音 / 会话标题 / 条件规则），详情页顶部“返回首页”；**改动即时保存**，没有保存按钮。
 
 | 键 | 默认 | 说明 |
 | --- | --- | --- |
@@ -181,13 +190,13 @@ DSH 自带的 `dsh-llm-retry` 已在回合内重试 `EMPTY_RESPONSE`、`INVALID_
 | `optimizePrompt` | `''` | 优化输入提示词的自定义 system 提示词；空=内置默认；上限 8000 字符 |
 | `surgeryPrompt` | `''` | 上下文自压缩提示词（apply 工具说明 + 主动模式提示）；空=内置默认；上限 8000 字符 |
 
-存储位置：`~/.dsh/dsh-comfort.json`（合并后唯一设置文件；临时文件 + rename 原子写）。`cordis.patch.yml` 的 `config` 是启动默认值，设置页写入的文件优先。首次加载会从旧 `~/.dsh/dsh-comfort-by-llm.json` 迁移 14 个 LLM 键（原 `enabled` 映射为 `llmEnabled`，其余键沿用原名），旧文件保留原样；只补齐 `dsh-comfort.json` 尚缺的 LLM 键，不覆盖已有值。
+存储位置：`~/.dsh/dsh-comfort.json`（合并后唯一设置文件；临时文件 + rename 原子写）。`cordis.patch.yml` 的 `config` 是启动默认值，设置页写入的文件优先。首次加载会从旧 `~/.dsh/dsh-comfort-by-llm.json` 迁移 14 个 LLM 键（原 `enabled` 映射为 `llmEnabled`，其余键沿用原名），并把旧 `dsh-notify-chime.json` / `dsh-session-title-rules.json` / `dsh-conditional-rules.json` 分别复制进 `notify` / `title` / `conditional` 命名空间；旧文件保留原样，不覆盖已有命名空间。
 
 ## 路由
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | `/api/dsh-comfort/state` | `{ ok, version, settings, features, settingsPath, pinnedWorkspaces, continue, prompts, planPrompt }`；`features` 含基础功能（含 `turn-changes` / `plan-auto-enter`）与 `suggest` / `optimize` / `surgery`；`prompts` 含 `defaults` / `custom` / `effective` / `customized` / `maxChars`；`planPrompt` 含 `default` / `effective` / `customized` / `maxChars` |
+| GET | `/api/dsh-comfort/state` | `{ ok, version, settings, features, modules, settingsPath, pinnedWorkspaces, continue, prompts, planPrompt }`；`features` 含基础功能（含 `turn-changes` / `plan-auto-enter`）与 `suggest` / `optimize` / `surgery`；`modules` 含 `notify` / `title` / `conditional` 三模块状态；`prompts` 含 `defaults` / `custom` / `effective` / `customized` / `maxChars`；`planPrompt` 含 `default` / `effective` / `customized` / `maxChars` |
 | POST | `/api/dsh-comfort/set` | 合并设置白名单（常用 + LLM 键，含三个提示词键）；未知键与错类型被忽略；先持久化成功再改内存并触发工具同步钩子 |
 | POST | `/api/dsh-comfort/rewind` | `{ sessionId, seq }`；成功返回 `prompt` 与 `hiddenTurns`，失败带 `reason`（`not-live` / `turn-not-stopped` / `marker-rejected`） |
 | GET | `/api/dsh-comfort/rewind/candidates?sessionId=` | 可撤回的用户消息（含 `turn`、`seq` 与 `messageId`） |
@@ -196,6 +205,10 @@ DSH 自带的 `dsh-llm-retry` 已在回合内重试 `EMPTY_RESPONSE`、`INVALID_
 | POST | `/api/dsh-comfort/workspace/pin` | `{ workspaceId, pinned }`；置顶或取消置顶工作区，并立即重排 |
 | POST | `/api/dsh-comfort/workspace/hold` | `{ held, ttlMs? }`；侧栏悬停期间挂起自动排序，`held:false` 解除 |
 | GET | `/api/dsh-comfort/changes?sessionId=&seq=&turn=` | 历史轮改动文件列表（插件持久化）；`seq` 为 `workspace/changes` 事件 seq，`turn` 为回合号（按 turn 取该轮最新一条，返回带 `seq`）；两者至少给一个；没有记录时 404 + `not-found` |
+| GET | `/api/dsh-comfort/notify/state` | 提示音状态（设置、八类事件元数据、音色套、路径、patch 初值） |
+| POST | `/api/dsh-comfort/notify/set` | 提示音设置（白名单校验、reset、落盘）；`POST /api/dsh-comfort/notify/preview` 试听，`POST /api/dsh-comfort/notify/sound` 上传自定义音效（≤5 MB） |
+| GET | `/api/dsh-comfort/title/state` | 会话标题状态（当前会话标题与历史、统计、提示词与默认值）；`POST /api/dsh-comfort/title/set` / `rename` / `locale` 写设置、改名与上报界面语言 |
+| GET | `/api/dsh-comfort/rules/state` | 条件规则状态（规则、统计、最近注入、会话摘要）；`POST /api/dsh-comfort/rules/set` / `preview` / `trace/clear` / `stats/clear` |
 | POST | `/api/dsh-comfort/llm/suggest` | `{ sessionId, force? }`；复用当前会话前缀生成推荐；找不到活会话 404 `session-not-live` |
 | POST | `/api/dsh-comfort/llm/optimize` | `{ sessionId?, text }`；优化输入提示词 |
 | GET | `/api/dsh-comfort/llm/surgery/sessions` | 列出当前 DSH 进程的活会话 |

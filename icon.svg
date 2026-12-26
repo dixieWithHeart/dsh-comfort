@@ -1,5 +1,11 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-  <circle cx="12" cy="12" r="7" />
-  <circle cx="12" cy="12" r="2.2" />
-  <path d="M12 2.6v1.8M12 19.6v1.8M2.6 12h1.8M19.6 12h1.8" />
+<svg width="36" height="36" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="dsh-comfort">
+  <defs>
+    <linearGradient id="comfort-blue" x1="7" y1="5" x2="29" y2="31" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#7AC2FF" />
+      <stop offset="1" stop-color="#4A65E8" />
+    </linearGradient>
+  </defs>
+  <circle cx="18" cy="18" r="10.5" stroke="url(#comfort-blue)" stroke-width="2.6" />
+  <circle cx="18" cy="18" r="3.6" fill="url(#comfort-blue)" />
+  <path d="M18 3.5v3.6M18 28.9v3.6M3.5 18h3.6M28.9 18h3.6" stroke="url(#comfort-blue)" stroke-width="2.4" stroke-linecap="round" />
 </svg>

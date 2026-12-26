@@ -126,7 +126,7 @@ globalThis.fetch = async (url) => {
     status: 200,
     json: async () => ({
       ok: true,
-      version: '0.29.1',
+      version: '0.29.2',
       settings: { enabled: true, llmEnabled: true, suggestEnabled: true, suggestAuto: true, optimizeEnabled: true, surgeryEnabled: true, surgeryTrigger: 'user-only' },
       features: { suggest: true, optimize: true, surgery: true },
       settingsPath: '/tmp/x.json',
