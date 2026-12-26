@@ -1,8 +1,8 @@
 # dsh-comfort · 多功能质量改善
 
-把日常操作里最费手的事收进一个插件：**右键交付卡片或改动卡用系统默认程序打开**、**Ctrl+F 会话内查找**、**每条用户消息旁的撤回按钮**、**工作区自动排序**、**历史轮改动文件**、**回合中断后自动继续**、**提示音与系统通知**、**会话标题规则**、**条件规则**，以及并入的 **LLM 体验优化**（推荐继续提示词、优化输入提示词、上下文自压缩）。左键保留宿主自己的预览与审阅。
+把日常操作里最费手的事收进一个插件：**右键交付卡片或改动卡用系统默认程序打开**、**Ctrl+F 会话内查找**、**每条用户消息旁的撤回按钮**、**工作区自动排序**、**历史轮改动文件**、**回合中断后自动继续**、**提示音与系统通知**、**会话标题规则**、**条件规则**、**推理死循环防护**，以及并入的 **LLM 体验优化**（推荐继续提示词、优化输入提示词、上下文自压缩）。左键保留宿主自己的预览与审阅。
 
-设置页只有一个导航项（设置 →“多功能质量改善”），页头右侧是总开关。首页以两列卡片展示全部 13 项功能，分三组小标题：“简单功能”（打开原文件 / 历史轮改动文件 / 会话内查找 / 会话撤回 / 工作区自动排序）、“调用 LLM 的功能”（推荐继续提示词 / 优化输入提示词 / 上下文自压缩）、“其他功能”（自动进入计划模式 / 中断继续 / 提示音 / 会话标题 / 条件规则）；点击卡片进入对应详情页（共 8 个详情页：简单功能 / 计划模式 / 中断继续 / 上下文自压缩 / LLM 辅助 / 提示音 / 会话标题 / 条件规则），详情页顶部“返回首页”回到卡片目录，不再显示标签栏。每个功能独立开关，关掉页头总开关只停动作，设置页仍可打开。原独立插件 `dsh-comfort-by-llm`、`dsh-notify-chime`、`dsh-session-title-rules`、`dsh-conditional-rules` 已分别并入本插件并归档到 `plugins\_archive\`，无需再同时安装。
+设置页只有一个导航项（设置 →“多功能质量改善”），页头右侧是总开关。首页以两列卡片展示全部 14 项功能，分三组小标题：“简单功能”（打开原文件 / 历史轮改动文件 / 会话内查找 / 会话撤回 / 工作区自动排序）、“调用 LLM 的功能”（推荐继续提示词 / 优化输入提示词 / 上下文自压缩）、“其他功能”（自动进入计划模式 / 中断继续 / 提示音 / 会话标题 / 条件规则 / 推理死循环防护）；点击卡片进入对应详情页（共 9 个详情页：简单功能 / 计划模式 / 中断继续 / 上下文自压缩 / LLM 辅助 / 提示音 / 会话标题 / 条件规则 / 推理死循环防护），详情页顶部“返回首页”回到卡片目录，不再显示标签栏。每个功能独立开关，关掉页头总开关只停动作，设置页仍可打开。原独立插件 `dsh-comfort-by-llm`、`dsh-notify-chime`、`dsh-session-title-rules`、`dsh-conditional-rules`、`dsh-doom-loop-guard` 已分别并入本插件并归档到 `plugins\_archive\`，无需再同时安装。
 
 ## 安装
 
@@ -145,9 +145,20 @@ DSH 自带的 `dsh-llm-retry` 已在回合内重试 `EMPTY_RESPONSE`、`INVALID_
 - **条件规则**：`cond_inject` 工具、条件注入引擎与规则试算/统计/最近注入；设置保存在 `conditional` 命名空间，统计写入 `~/.dsh/dsh-comfort-conditional-stats.json`（旧 `dsh-conditional-rules-stats.json` 回退并迁移）；`conditional-inject-notice`（order 121）与 `conditional-inject`（order 122）上下文保留。
 - **兼容**：旧 `dsh-notify-chime.json` / `dsh-session-title-rules.json` / `dsh-conditional-rules.json` 首次加载时自动复制进 `dsh-comfort.json`（不覆盖已有命名空间，旧文件保留原样）；路由为 `/api/dsh-comfort/notify/*`、`/api/dsh-comfort/title/*`、`/api/dsh-comfort/rules/*`；`/api/dsh-comfort/state` 的 `modules` 给出三模块状态；页头总开关关闭时三模块动作同时停用（各模块内部开关仍可单独设置）。
 
+### 推理死循环防护（原 `dsh-doom-loop-guard`，0.33.0）
+
+原独立插件 `dsh-doom-loop-guard@1.6.3` 自 2026-12-26 起并入本插件，首页“其他功能”组下新增“推理死循环防护”卡片（第 14 张），点击进入独立详情页；旧源码归档在 `plugins\_archive\dsh-doom-loop-guard\`，旧 npm / GitHub 仓库保留但不再加载。
+
+- **实时检测**：包装 `llm/stream`，识别推理/回复中的破折号填充、括号嵌套、短句重复、任意单元连续重复（3–40 字符单元达到档位次数与跨度）；标点刷屏（连续感叹号/问号）只作弱信号，不提醒、不记录；不含语义打转。
+- **处置与门槛**：`observe` 只记录 / `nudge` 注入收敛提醒 / `cut` 截断并可选自动续跑（上限 `maxConsecutiveCuts`）；`warnAbovePercent` 到达后生效并在高占用时自动收紧阈值；防护等级 `preset` 分宽松 / 普通 / 敏感三档。
+- **提醒方式**：命中时播放约 5.6 秒循环提示音（六套音色 `pulse / triple / rise / sting / ticks / alarm`，可试听；自定义 `soundPath` 优先），可弹桌面系统通知（`notifyEnabled`，与声音共用 `soundCooldownMs` 冷却）。
+- **防护记录**：每次命中写入 `~/.dsh/dsh-comfort-doom-loop-events.json`（旧 `dsh-doom-loop-guard-events.json` 首次加载自动迁移并保留旧文件；上限 500 条、原子写盘）；设置页“防护记录”卡片支持按处置筛选与清空，显示日期时间、项目名 / 会话名、类型、处置、上下文占用与摘要，点行展开注入原文与命中片段。
+- **配置与迁移**：统一设置为 `dsh-comfort.json` 的 `doomLoop` 命名空间（旧 `dsh-doom-loop-guard.json` 首次加载自动复制迁移，旧文件保留）；`cordis.patch.yml` 的 `doomLoop` 段为启动默认值；保留旧 `sanitize` 白名单语义（只接受布尔 / 数值范围 / 枚举 / 字符串 `soundPath`，切档重算阈值）。
+- **路由与资源**：`/api/dsh-comfort/doom-loop/{state,set,sound,events/clear}`；音效资源在 `assets/doom-loop/`；注入消息沿用 `source.kind: 'dsh-doom-loop-guard'`，仍带随机 `id` 与 `role: 'user'`；上下文压力投影 key 为 `doomLoopPressure`。旧前缀 `/api/dsh-doom-loop-guard/*` 不再注册。
+
 ## 配置
 
-设置页：设置 →“多功能质量改善”。页头右侧为总开关；首页为 13 张功能卡片（三组：简单功能 / 调用 LLM 的功能 / 其他功能），点击进入 8 个详情页（简单功能 / 计划模式 / 中断继续 / 上下文自压缩 / LLM 辅助 / 提示音 / 会话标题 / 条件规则），详情页顶部“返回首页”；**改动即时保存**，没有保存按钮。
+设置页：设置 →“多功能质量改善”。页头右侧为总开关；首页为 14 张功能卡片（三组：简单功能 / 调用 LLM 的功能 / 其他功能），点击进入 9 个详情页（简单功能 / 计划模式 / 中断继续 / 上下文自压缩 / LLM 辅助 / 提示音 / 会话标题 / 条件规则 / 推理死循环防护），详情页顶部“返回首页”；**改动即时保存**，没有保存按钮。
 
 | 键 | 默认 | 说明 |
 | --- | --- | --- |
@@ -190,13 +201,13 @@ DSH 自带的 `dsh-llm-retry` 已在回合内重试 `EMPTY_RESPONSE`、`INVALID_
 | `optimizePrompt` | `''` | 优化输入提示词的自定义 system 提示词；空=内置默认；上限 8000 字符 |
 | `surgeryPrompt` | `''` | 上下文自压缩提示词（apply 工具说明 + 主动模式提示）；空=内置默认；上限 8000 字符 |
 
-存储位置：`~/.dsh/dsh-comfort.json`（合并后唯一设置文件；临时文件 + rename 原子写）。`cordis.patch.yml` 的 `config` 是启动默认值，设置页写入的文件优先。首次加载会从旧 `~/.dsh/dsh-comfort-by-llm.json` 迁移 14 个 LLM 键（原 `enabled` 映射为 `llmEnabled`，其余键沿用原名），并把旧 `dsh-notify-chime.json` / `dsh-session-title-rules.json` / `dsh-conditional-rules.json` 分别复制进 `notify` / `title` / `conditional` 命名空间；旧文件保留原样，不覆盖已有命名空间。
+存储位置：`~/.dsh/dsh-comfort.json`（合并后唯一设置文件；临时文件 + rename 原子写）。`cordis.patch.yml` 的 `config` 是启动默认值，设置页写入的文件优先。首次加载会从旧 `~/.dsh/dsh-comfort-by-llm.json` 迁移 14 个 LLM 键（原 `enabled` 映射为 `llmEnabled`，其余键沿用原名），并把旧 `dsh-notify-chime.json` / `dsh-session-title-rules.json` / `dsh-conditional-rules.json` / `dsh-doom-loop-guard.json` 分别复制进 `notify` / `title` / `conditional` / `doomLoop` 命名空间；旧文件保留原样，不覆盖已有命名空间。
 
 ## 路由
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | `/api/dsh-comfort/state` | `{ ok, version, settings, features, modules, settingsPath, pinnedWorkspaces, continue, prompts, planPrompt }`；`features` 含基础功能（含 `turn-changes` / `plan-auto-enter`）与 `suggest` / `optimize` / `surgery`；`modules` 含 `notify` / `title` / `conditional` 三模块状态；`prompts` 含 `defaults` / `custom` / `effective` / `customized` / `maxChars`；`planPrompt` 含 `default` / `effective` / `customized` / `maxChars` |
+| GET | `/api/dsh-comfort/state` | `{ ok, version, settings, features, modules, settingsPath, pinnedWorkspaces, continue, prompts, planPrompt }`；`features` 含基础功能（含 `turn-changes` / `plan-auto-enter`）与 `suggest` / `optimize` / `surgery`；`modules` 含 `notify` / `title` / `conditional` / `doomLoop` 四模块状态；`prompts` 含 `defaults` / `custom` / `effective` / `customized` / `maxChars`；`planPrompt` 含 `default` / `effective` / `customized` / `maxChars` |
 | POST | `/api/dsh-comfort/set` | 合并设置白名单（常用 + LLM 键，含三个提示词键）；未知键与错类型被忽略；先持久化成功再改内存并触发工具同步钩子 |
 | POST | `/api/dsh-comfort/rewind` | `{ sessionId, seq }`；成功返回 `prompt` 与 `hiddenTurns`，失败带 `reason`（`not-live` / `turn-not-stopped` / `marker-rejected`） |
 | GET | `/api/dsh-comfort/rewind/candidates?sessionId=` | 可撤回的用户消息（含 `turn`、`seq` 与 `messageId`） |
@@ -208,6 +219,7 @@ DSH 自带的 `dsh-llm-retry` 已在回合内重试 `EMPTY_RESPONSE`、`INVALID_
 | GET | `/api/dsh-comfort/notify/state` | 提示音状态（设置、八类事件元数据、音色套、路径、patch 初值） |
 | POST | `/api/dsh-comfort/notify/set` | 提示音设置（白名单校验、reset、落盘）；`POST /api/dsh-comfort/notify/preview` 试听，`POST /api/dsh-comfort/notify/sound` 上传自定义音效（≤5 MB） |
 | GET | `/api/dsh-comfort/title/state` | 会话标题状态（当前会话标题与历史、统计、提示词与默认值）；`POST /api/dsh-comfort/title/set` / `rename` / `locale` 写设置、改名与上报界面语言 |
+| GET | `/api/dsh-comfort/doom-loop/state` | 死循环防护状态：`version`、`settings`（`doomLoop` 分片）、`lastEvent` 与最近 50 条 `events`；`POST /api/dsh-comfort/doom-loop/set` 写设置，`POST /api/dsh-comfort/doom-loop/sound` 试听（可带 `{ soundset }`），`POST /api/dsh-comfort/doom-loop/events/clear` 清空记录 |
 | GET | `/api/dsh-comfort/rules/state` | 条件规则状态（规则、统计、最近注入、会话摘要）；`POST /api/dsh-comfort/rules/set` / `preview` / `trace/clear` / `stats/clear` |
 | POST | `/api/dsh-comfort/llm/suggest` | `{ sessionId, force? }`；复用当前会话前缀生成推荐；找不到活会话 404 `session-not-live` |
 | POST | `/api/dsh-comfort/llm/optimize` | `{ sessionId?, text }`；优化输入提示词 |
@@ -232,6 +244,11 @@ node tools/test-assist-client.mjs                          # 提示词助手 chu
 node tools/test-surgery.mjs                                # 上下文自压缩：保护规则/分段/确认/回查/跨会话/工具契约
 node tools/test-llm-smoke.mjs                              # 合并后的设置迁移、统一路由与 LLM 装配冒烟
 node tools/test-llm-panel.mjs                              # LLM 面板 chunk 结构、渲染与挂载
+node tools/test-doom-loop-smoke.mjs                        # 推理死循环防护：检测/截断阈值契约
+node tools/test-doom-loop-events.mjs                       # 防护记录：持久化、标题回填与旧事件迁移
+node tools/test-doom-loop-live.mjs                         # 实时链路：处置模式、上下文门槛与续跑
+node tools/test-doom-loop-locale.mjs                       # 死循环防护 chunk 双语契约
+node tools/test-doom-loop-sound.mjs                        # 死循环防护音效契约与路径解析
 node ../../tools/test-client-render.mjs client.js          # 组件真渲染
 node ../../tools/test-locale.mjs client.js                 # 中英字典一致
 node ../../tools/check-plugin-contract.mjs                 # 插件契约

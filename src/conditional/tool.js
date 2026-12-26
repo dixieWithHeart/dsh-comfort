@@ -14,7 +14,7 @@
  *   · 注册必须在同步流程里完成（不要放进异步 import 之后）
  */
 
-import { MAX_RULES } from './constants.js'
+import { MAX_RULES, SCOPE_TYPES } from './constants.js'
 import { toolKey } from './conditions.js'
 import { matchRules } from './match.js'
 import { renderRules } from './render.js'
@@ -211,6 +211,12 @@ export function createToolDefinition ({ getSettings, setSettings, persist, log: 
     if (action === 'create' || action === 'update') {
       const raw = args && args.rule
       if (!raw || typeof raw !== 'object') return { ok: false, error: 'create / update 需要 rule 对象' }
+      if (raw.conditions !== undefined && !Array.isArray(raw.conditions)) {
+        return { ok: false, error: 'rule.conditions 必须是数组（留空数组表示无条件）' }
+      }
+      if (raw.action !== undefined && (raw.action === null || typeof raw.action !== 'object' || Array.isArray(raw.action))) {
+        return { ok: false, error: 'rule.action 必须是对象' }
+      }
 
       // update 先定位原规则；未传的字段后面沿用原值，避免“只改文案”把条件清空成无条件
       let existing = null
@@ -226,6 +232,9 @@ export function createToolDefinition ({ getSettings, setSettings, persist, log: 
       // 作用域解析：显式给了就用它；没给就落到“当前会话”。
       // update 缺省时沿用原规则的 scope——只改文案不该把作用域悄悄放宽或收窄。
       const explicitScope = raw.scope && typeof raw.scope === 'object' && raw.scope.type ? raw.scope : null
+      if (explicitScope && !SCOPE_TYPES.includes(explicitScope.type)) {
+        return { ok: false, error: `scope.type 必须是 ${SCOPE_TYPES.join(' / ')} 之一` }
+      }
       // 显式写了 project / session 却没给 value 时，sanitizeScope 会退成 global——
       // 那是把范围放大，正好和用户的意图相反，这里直接拒绝。
       if (explicitScope && explicitScope.type !== 'global') {

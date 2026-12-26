@@ -23,12 +23,14 @@ import {
 import { normalizeSettings as normalizeNotify } from './notify/host.js'
 import { sanitize as sanitizeTitle } from './title/settings.js'
 import { sanitize as sanitizeConditional } from './conditional/rules.js'
+import { resolveOptions as resolveDoomLoopOptions, sanitize as sanitizeDoomLoop } from './doom-loop/settings.js'
 
-/** 合并前三个独立插件的设置文件；首次加载时只补缺失的命名空间，旧文件不改。 */
+/** 合并前独立插件的设置文件；首次加载时只补缺失的命名空间，旧文件不改。 */
 const LEGACY_MODULE_FILES = {
   notify: 'dsh-notify-chime.json',
   title: 'dsh-session-title-rules.json',
   conditional: 'dsh-conditional-rules.json',
+  doomLoop: 'dsh-doom-loop-guard.json',
 }
 
 /**
@@ -187,6 +189,7 @@ export function sanitize (raw, base) {
       notify: normalizeNotify({}, base.notify),
       title: sanitizeTitle({}, base.title),
       conditional: sanitizeConditional({}, base.conditional),
+      doomLoop: sanitizeDoomLoop({}, base.doomLoop),
     }
   }
   for (const key of Object.keys(DEFAULTS)) {
@@ -214,6 +217,7 @@ export function sanitize (raw, base) {
   o.notify = normalizeNotify(raw.notify && typeof raw.notify === 'object' && !Array.isArray(raw.notify) ? raw.notify : {}, base.notify)
   o.title = sanitizeTitle(raw.title, base.title)
   o.conditional = sanitizeConditional(raw.conditional, base.conditional)
+  o.doomLoop = sanitizeDoomLoop(raw.doomLoop, base.doomLoop)
   return o
 }
 
@@ -318,6 +322,7 @@ export function resolveOptions (raw) {
     notify: normalizeNotify({}, DEFAULTS.notify),
     title: sanitizeTitle({}, DEFAULTS.title),
     conditional: sanitizeConditional({}, DEFAULTS.conditional),
+    doomLoop: resolveDoomLoopOptions({}),
   }
   for (const key of Object.keys(DEFAULTS)) {
     const value = raw === undefined ? undefined : raw[key]
@@ -350,7 +355,7 @@ export function resolveOptions (raw) {
     }
   }
   if (raw !== undefined) {
-    for (const ns of ['notify', 'title', 'conditional']) {
+    for (const ns of ['notify', 'title', 'conditional', 'doomLoop']) {
       const value = raw[ns]
       if (value === undefined) continue
       if (value === null || typeof value !== 'object' || Array.isArray(value)) {
@@ -358,7 +363,8 @@ export function resolveOptions (raw) {
       }
       if (ns === 'notify') out.notify = normalizeNotify(value, DEFAULTS.notify)
       else if (ns === 'title') out.title = sanitizeTitle(value, DEFAULTS.title)
-      else out.conditional = sanitizeConditional(value, DEFAULTS.conditional)
+      else if (ns === 'conditional') out.conditional = sanitizeConditional(value, DEFAULTS.conditional)
+      else out.doomLoop = resolveDoomLoopOptions(value)
     }
   }
   return out

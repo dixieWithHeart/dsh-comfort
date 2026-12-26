@@ -1,8 +1,8 @@
 {
   "name": "dsh-comfort",
-  "version": "0.32.0",
+  "version": "0.33.0",
   "type": "module",
-  "description": "把日常操作里最费手的事收进一个插件：右键打开原文件、会话内查找、消息撤回、工作区排序、中断继续、LLM 体验优化，以及并入的提示音与系统通知、会话标题规则、条件规则",
+  "description": "把日常操作里最费手的事收进一个插件：右键打开原文件、会话内查找、消息撤回、工作区排序、中断继续、LLM 体验优化，以及并入的提示音与系统通知、会话标题规则、条件规则、推理死循环防护",
   "exports": {
     ".": "./index.js",
     "./plan-auto-enter": "./plan-auto-enter.js",
@@ -24,6 +24,7 @@
     "client.notify.js",
     "client.title.js",
     "client.conditional.js",
+    "client.doom-loop.js",
     "assets",
     "docs",
     "cordis.patch.yml",
@@ -79,6 +80,7 @@
     "notification",
     "sound",
     "session-title",
-    "conditional-rules"
+    "conditional-rules",
+    "doom-loop"
   ]
 }

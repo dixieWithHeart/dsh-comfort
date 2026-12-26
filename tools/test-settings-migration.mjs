@@ -49,16 +49,28 @@ const legacyConditional = {
     action: { text: '你好', once: false, cooldownTurns: 0 },
   }],
 }
+const legacyDoomLoop = {
+  enabled: false,
+  preset: 'relaxed',
+  intervention: 'cut',
+  warnAbovePercent: 75,
+  soundCooldownMs: 1234,
+  soundset: 'pulse',
+  soundPath: '',
+  maxDashRun: 99999,
+  reminderText: '旧提醒文本',
+}
 writeJson(path.join(home, 'dsh-comfort.json'), { enabled: true, openNative: false })
 writeJson(path.join(home, 'dsh-notify-chime.json'), legacyNotify)
 writeJson(path.join(home, 'dsh-session-title-rules.json'), legacyTitle)
 writeJson(path.join(home, 'dsh-conditional-rules.json'), legacyConditional)
-const legacyBytes = new Map(['dsh-notify-chime.json', 'dsh-session-title-rules.json', 'dsh-conditional-rules.json']
+writeJson(path.join(home, 'dsh-doom-loop-guard.json'), legacyDoomLoop)
+const legacyBytes = new Map(['dsh-notify-chime.json', 'dsh-session-title-rules.json', 'dsh-conditional-rules.json', 'dsh-doom-loop-guard.json']
   .map((name) => [name, fs.readFileSync(path.join(home, name), 'utf8')]))
 
 const defaults = resolveOptions({})
 
-await check('旧设置合并为 notify / title / conditional 命名空间', () => {
+await check('旧设置合并为 notify / title / conditional / doomLoop 命名空间', () => {
   const loaded = loadSettings(log, defaults)
   assert.equal(loaded.openNative, false, '原 dsh-comfort 基础键应保留')
   assert.equal(loaded.notify.enabled, false)
@@ -72,6 +84,13 @@ await check('旧设置合并为 notify / title / conditional 命名空间', () =
   assert.equal(loaded.conditional.enabled, false)
   assert.equal(loaded.conditional.rules.length, 1)
   assert.equal(loaded.conditional.rules[0].action.text, '你好')
+  assert.equal(loaded.doomLoop.enabled, false)
+  assert.equal(loaded.doomLoop.preset, 'relaxed')
+  assert.equal(loaded.doomLoop.intervention, 'cut')
+  assert.equal(loaded.doomLoop.warnAbovePercent, 75)
+  assert.equal(loaded.doomLoop.soundCooldownMs, 1234)
+  assert.equal(loaded.doomLoop.soundset, 'pulse')
+  assert.equal(loaded.doomLoop.maxDashRun, 1200, 'preset=relaxed 应套用宽松阈值而不是旧文件里的阈值字段')
 })
 
 await check('旧文件未被修改', () => {
@@ -86,6 +105,8 @@ await check('统一文件落盘且二次加载幂等', () => {
   assert.equal(saved.notify.soundset, 'wood')
   assert.equal(saved.title.maxBytes, 64)
   assert.equal(saved.conditional.rules[0].id, 'r1')
+  assert.equal(saved.doomLoop.preset, 'relaxed')
+  assert.equal(saved.doomLoop.soundset, 'pulse')
   const again = loadSettings(log, defaults)
   assert.deepEqual(again, loadSettings(log, defaults))
 })
@@ -93,10 +114,13 @@ await check('统一文件落盘且二次加载幂等', () => {
 await check('已存在的命名空间优先于旧文件', () => {
   const current = readJson(path.join(home, 'dsh-comfort.json'))
   current.notify = { ...current.notify, soundset: 'chime', enabled: true }
+  current.doomLoop = { ...current.doomLoop, preset: 'sensitive', soundset: 'ticks' }
   writeJson(path.join(home, 'dsh-comfort.json'), current)
   const loaded = loadSettings(log, defaults)
   assert.equal(loaded.notify.soundset, 'chime')
   assert.equal(loaded.notify.enabled, true)
+  assert.equal(loaded.doomLoop.preset, 'sensitive')
+  assert.equal(loaded.doomLoop.soundset, 'ticks')
   assert.equal(loaded.title.enabled, false, '其他缺失命名空间仍可补齐')
 })
 
@@ -104,10 +128,13 @@ await check('损坏旧文件只回退该模块默认值', () => {
   const h = newHome()
   fs.writeFileSync(path.join(h, 'dsh-notify-chime.json'), '{broken')
   writeJson(path.join(h, 'dsh-conditional-rules.json'), legacyConditional)
+  fs.writeFileSync(path.join(h, 'dsh-doom-loop-guard.json'), '{broken')
   const loaded = loadSettings(log, defaults)
   assert.equal(loaded.notify.enabled, DEFAULTS.notify.enabled)
   assert.equal(loaded.notify.soundset, DEFAULTS.notify.soundset)
   assert.equal(loaded.conditional.rules[0].id, 'r1')
+  assert.equal(loaded.doomLoop.preset, DEFAULTS.doomLoop.preset)
+  assert.equal(loaded.doomLoop.soundset, DEFAULTS.doomLoop.soundset)
 })
 
 await check('标题审计文件换名迁移，旧文件保留', () => {
@@ -146,11 +173,14 @@ await check('旧提示音文件带 BOM 与平铺旧字段也能迁移', () => {
 })
 
 await check('resolveOptions 支持嵌套命名空间覆盖 patch 初值', () => {
-  const o = resolveOptions({ notify: { toast: { enabled: true, kinds: ['question'] } }, title: { maxBytes: 64 }, conditional: { enabled: false } })
+  const o = resolveOptions({ notify: { toast: { enabled: true, kinds: ['question'] } }, title: { maxBytes: 64 }, conditional: { enabled: false }, doomLoop: { preset: 'sensitive', soundset: 'ticks' } })
   assert.equal(o.notify.toast.enabled, true)
   assert.deepEqual(o.notify.toast.kinds, ['question'])
   assert.equal(o.title.maxBytes, 64)
   assert.equal(o.conditional.enabled, false)
+  assert.equal(o.doomLoop.preset, 'sensitive')
+  assert.equal(o.doomLoop.soundset, 'ticks')
+  assert.equal(o.doomLoop.maxDashRun, 500, 'sensitive 档应展开阈值')
 })
 
 await check('sanitize 保持嵌套命名空间不被平铺键覆盖', () => {
@@ -159,6 +189,22 @@ await check('sanitize 保持嵌套命名空间不被平铺键覆盖', () => {
   assert.equal(next.notify.soundset, base.notify.soundset)
   assert.equal(next.title.maxBytes, base.title.maxBytes)
   assert.equal(next.conditional.rules.length, 0)
+  assert.equal(next.doomLoop.preset, base.doomLoop.preset)
+  assert.equal(next.doomLoop.soundset, base.doomLoop.soundset)
+})
+
+await check('doomLoop 数值字段拒绝 null / 字符串 / 布尔，不再被 Number() 强转', () => {
+  const base = sanitize({}, defaults)
+  const next = sanitize({
+    doomLoop: { warnAbovePercent: null, soundCooldownMs: '1234' },
+  }, base)
+  assert.equal(next.doomLoop.warnAbovePercent, base.doomLoop.warnAbovePercent)
+  assert.equal(next.doomLoop.soundCooldownMs, base.doomLoop.soundCooldownMs)
+  const bool = sanitize({ doomLoop: { warnAbovePercent: true } }, base)
+  assert.equal(bool.doomLoop.warnAbovePercent, base.doomLoop.warnAbovePercent)
+  const ok = sanitize({ doomLoop: { warnAbovePercent: 75, soundCooldownMs: 1500 } }, base)
+  assert.equal(ok.doomLoop.warnAbovePercent, 75)
+  assert.equal(ok.doomLoop.soundCooldownMs, 1500)
 })
 
 await check('统一设置文件带 BOM 时仍能读取且不丢值', () => {
@@ -173,6 +219,21 @@ await check('统一设置文件带 BOM 时仍能读取且不丢值', () => {
   const loaded = loadSettings(log, defaults)
   assert.equal(loaded.openNative, false, '主设置文件带 BOM 时不能回退默认值')
   assert.equal(loaded.notify.soundset, 'soft')
+})
+
+await check('无主设置文件且只有旧 doomLoop 设置时，首次加载迁移并落盘', () => {
+  const h = newHome()
+  writeJson(path.join(h, 'dsh-doom-loop-guard.json'), { enabled: true, preset: 'relaxed', soundset: 'pulse' })
+  const loaded = loadSettings(log, defaults)
+  assert.equal(loaded.doomLoop.preset, 'relaxed')
+  assert.equal(loaded.doomLoop.soundset, 'pulse')
+  assert.equal(fs.existsSync(path.join(h, 'dsh-comfort.json')), true, '应写出新的统一设置文件')
+  assert.equal(fs.existsSync(path.join(h, 'dsh-doom-loop-guard.json')), true, '旧文件应保留')
+  assert.equal(readJson(path.join(h, 'dsh-comfort.json')).doomLoop.preset, 'relaxed')
+})
+
+await check('resolveOptions 拒绝非对象的嵌套命名空间', () => {
+  assert.throws(() => resolveOptions({ doomLoop: 'nope' }), /config\.doomLoop must be a mapping/)
 })
 
 console.log(`\n${passed} 项迁移断言通过`)

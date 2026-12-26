@@ -559,7 +559,7 @@ await check('index.apply：LLM 工具动态注册/注销、systemPrompt.context 
     assert.equal(contextsByName['dsh-comfort:surgery'].order, 130)
     const surgeryContext = contexts.find((item) => item.name === 'dsh-comfort:surgery')
     assert.equal(surgeryContext.text(), '')
-    assert.equal(webRoutes.length, 36)
+    assert.equal(webRoutes.length, 40)
     for (const route of webRoutes) {
       assert.equal(route.auth, 'required')
       assert.ok(route.path.startsWith('/api/dsh-comfort/') || route.path.startsWith('/api/dsh-comfort-by-llm/'))

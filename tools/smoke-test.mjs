@@ -56,7 +56,7 @@ check('client inject 含 workspace-files（desktopFiles）', () =>
 check('client inject 含 locale 包', () =>
   assert.ok(pkg.dsh.client.inject.includes('@deepseek-ai/dsh-client-locale')))
 check('files 白名单含运行所需文件', () => {
-  for (const name of ['index.js', 'plan-auto-enter.js', 'src', 'client.js', 'client.llm.js', 'client.llm-assist.js', 'client.notify.js', 'client.title.js', 'client.conditional.js', 'assets', 'docs', 'cordis.patch.yml', 'locale/*.json', 'icon.svg']) {
+  for (const name of ['index.js', 'plan-auto-enter.js', 'src', 'client.js', 'client.llm.js', 'client.llm-assist.js', 'client.notify.js', 'client.title.js', 'client.conditional.js', 'client.doom-loop.js', 'assets', 'docs', 'cordis.patch.yml', 'locale/*.json', 'icon.svg']) {
     assert.ok(pkg.files.includes(name), `files 缺 ${name}`)
   }
 })
@@ -133,6 +133,7 @@ check('默认值键集齐全', () =>
     notify: DEFAULTS.notify,
     title: DEFAULTS.title,
     conditional: DEFAULTS.conditional,
+    doomLoop: DEFAULTS.doomLoop,
   }))
 check('sanitize 接受已知布尔键', () => {
   const allOff = {
@@ -177,6 +178,7 @@ check('sanitize 接受已知布尔键', () => {
     notify: DEFAULTS.notify,
     title: DEFAULTS.title,
     conditional: DEFAULTS.conditional,
+    doomLoop: DEFAULTS.doomLoop,
   }
   const next = sanitize(allOff, DEFAULTS)
   assert.deepEqual(next, allOff)
@@ -240,7 +242,7 @@ let applyError = null
 try { apply(ctx, undefined) } catch (error) { applyError = error }
 check('apply 在 mock ctx 下不抛错', () => assert.equal(applyError, null))
 
-check('注册了合并后的全部路由', () => assert.equal(registered.length, 36))
+check('注册了合并后的全部路由', () => assert.equal(registered.length, 40))
 check('路由显式声明 auth required', () => {
   for (const route of registered) {
     assert.equal(route.auth, 'required', `route ${route.path} 缺 auth: required`)
@@ -284,6 +286,10 @@ check('路由路径符合前缀约定', () => {
     '/api/dsh-comfort/rules/preview',
     '/api/dsh-comfort/rules/trace/clear',
     '/api/dsh-comfort/rules/stats/clear',
+    '/api/dsh-comfort/doom-loop/state',
+    '/api/dsh-comfort/doom-loop/set',
+    '/api/dsh-comfort/doom-loop/sound',
+    '/api/dsh-comfort/doom-loop/events/clear',
   ].sort())
 })
 
@@ -541,31 +547,73 @@ const nestedSync = await call('/api/dsh-comfort/set', 'POST', JSON.stringify({
   notify: { enabled: false },
   title: { injectGuidance: false },
   conditional: { enabled: false },
+  doomLoop: { enabled: false },
 }))
 check('统一 /set 嵌套补丁落到摘要', () =>
-  assert.deepEqual(nestedSync.json.modules, { notify: false, title: true, conditional: false }))
+  assert.deepEqual(nestedSync.json.modules, { notify: false, title: true, conditional: false, doomLoop: false }))
 const syncedNotify = await call('/api/dsh-comfort/notify/state', 'GET')
 const syncedTitle = await call('/api/dsh-comfort/title/state', 'GET')
 const syncedRules = await call('/api/dsh-comfort/rules/state', 'GET')
+const syncedDoom = await call('/api/dsh-comfort/doom-loop/state', 'GET')
 check('统一 /set 嵌套补丁同步到提示音模块', () =>
   assert.equal(syncedNotify.json.settings.enabled, false))
 check('统一 /set 嵌套补丁同步到会话标题模块', () =>
   assert.equal(syncedTitle.json.settings.injectGuidance, false))
 check('统一 /set 嵌套补丁同步到条件规则模块', () =>
   assert.equal(syncedRules.json.settings.enabled, false))
+check('统一 /set 嵌套补丁同步到死循环防护模块', () =>
+  assert.equal(syncedDoom.json.settings.enabled, false))
 await call('/api/dsh-comfort/set', 'POST', JSON.stringify({
   notify: { enabled: true },
   title: { injectGuidance: true },
   conditional: { enabled: true },
+  doomLoop: { enabled: true },
 }))
 const restoredNotify = await call('/api/dsh-comfort/notify/state', 'GET')
 const restoredTitle = await call('/api/dsh-comfort/title/state', 'GET')
 const restoredRules = await call('/api/dsh-comfort/rules/state', 'GET')
+const restoredDoom = await call('/api/dsh-comfort/doom-loop/state', 'GET')
 check('嵌套补丁恢复后三个模块同步回开启', () => {
   assert.equal(restoredNotify.json.settings.enabled, true)
   assert.equal(restoredTitle.json.settings.injectGuidance, true)
   assert.equal(restoredRules.json.settings.enabled, true)
+  assert.equal(restoredDoom.json.settings.enabled, true)
 })
+
+const doomSet = await call('/api/dsh-comfort/doom-loop/set', 'POST', JSON.stringify({ warnAbovePercent: 75, intervention: 'cut' }))
+check('死循环防护 /set 落盘并返回新设置', () => {
+  assert.equal(doomSet.status, 200)
+  assert.equal(doomSet.json.ok, true)
+  assert.equal(doomSet.json.changed, true)
+  assert.equal(doomSet.json.settings.warnAbovePercent, 75)
+  assert.equal(doomSet.json.settings.intervention, 'cut')
+})
+const doomState = await call('/api/dsh-comfort/doom-loop/state', 'GET')
+check('死循环防护 /state 返回版本、设置与记录数组', () => {
+  assert.equal(doomState.status, 200)
+  assert.equal(doomState.json.version, pkg.version)
+  assert.equal(doomState.json.settings.intervention, 'cut')
+  assert.ok(Array.isArray(doomState.json.events))
+})
+const doomClear = await call('/api/dsh-comfort/doom-loop/events/clear', 'POST')
+check('死循环防护 /events/clear 返回 ok 与事件数组', () => {
+  assert.equal(doomClear.status, 200)
+  assert.equal(doomClear.json.ok, true)
+  assert.ok(Array.isArray(doomClear.json.events))
+})
+const doomNull = await call('/api/dsh-comfort/doom-loop/set', 'POST', 'null')
+check('死循环防护 /set 拒绝 JSON null', () => {
+  assert.equal(doomNull.status, 400)
+  assert.equal(doomNull.json.ok, false)
+})
+const doomSoundBad = await call('/api/dsh-comfort/doom-loop/sound', 'POST', '{oops')
+check('死循环防护 /sound 拒绝非法 JSON 且不播放', () => {
+  assert.equal(doomSoundBad.status, 400)
+  assert.equal(doomSoundBad.json.ok, false)
+})
+const doomSoundBig = await call('/api/dsh-comfort/doom-loop/sound', 'POST', 'x'.repeat(65537))
+check('死循环防护 /sound 拒绝超大请求体', () => assert.equal(doomSoundBig.status, 413))
+await call('/api/dsh-comfort/doom-loop/set', 'POST', JSON.stringify({ warnAbovePercent: 50, intervention: 'nudge' }))
 
 const masterOff = await call('/api/dsh-comfort/set', 'POST', JSON.stringify({ enabled: false, openNative: true }))
 check('总开关关闭时功能全部停用', () =>
@@ -1005,7 +1053,7 @@ check('设置页提供中断继续卡片', () => {
   assert.ok(src.includes('continueMaxTokens'), '缺少截断续跑开关')
   assert.ok(src.includes('feature.continue.last'), '缺少最近一次续跑显示')
 })
-check('设置页首页模式：3 组 13 张功能卡与入口映射', () => {
+check('设置页首页模式：3 组 14 张功能卡与入口映射', () => {
   const groupsMatch = src.match(/const HOME_GROUPS = \[([\s\S]*?)\n    \]/)
   assert.ok(groupsMatch, '找不到 HOME_GROUPS')
   const groups = [...groupsMatch[1].matchAll(/\{\s*id: '(simple|llm|other)',\s*titleKey: '([^']+)',\s*cards: \[([\s\S]*?)\],\s*\}/g)]
@@ -1017,11 +1065,11 @@ check('设置页首页模式：3 组 13 张功能卡与入口映射', () => {
     }))
   assert.deepEqual(groups.map((g) => g.id), ['simple', 'llm', 'other'], '首页分组应为简单功能 / 调用 LLM 的功能 / 其他功能')
   assert.deepEqual(groups.map((g) => g.titleKey), ['home.group.simple', 'home.group.llm', 'home.group.other'], '首页分组标题键顺序错误')
-  assert.deepEqual(groups.map((g) => g.cards.length), [5, 3, 5], '首页卡片数应为 5 / 3 / 5（共 13）')
+  assert.deepEqual(groups.map((g) => g.cards.length), [5, 3, 6], '首页卡片数应为 5 / 3 / 6（共 14）')
   const expected = [
     ['simple', ['open-native', 'turn-changes', 'find', 'rewind', 'workspace-order']],
     ['llm', ['suggest', 'optimize', 'surgery']],
-    ['other', ['plan-mode', 'interrupt-continue', 'notify', 'title', 'conditional']],
+    ['other', ['plan-mode', 'interrupt-continue', 'notify', 'title', 'conditional', 'doomLoop']],
   ]
   for (let i = 0; i < expected.length; i++) {
     assert.deepEqual(groups[i].cards.map((c) => c.id), expected[i][1], `${expected[i][0]} 组卡片缺漏或顺序错误`)
@@ -1041,9 +1089,10 @@ check('设置页首页模式：3 组 13 张功能卡与入口映射', () => {
     notify: 'notify',
     title: 'title',
     conditional: 'conditional',
+    doomLoop: 'doomLoop',
   }
   for (const [id, page] of Object.entries(pageMap)) assert.equal(byId[id].page, page, `${id} 卡片目标页错误`)
-  for (const id of ['notify', 'title', 'conditional']) assert.equal(byId[id].source, 'module', `${id} 状态应取 modules`)
+  for (const id of ['notify', 'title', 'conditional', 'doomLoop']) assert.equal(byId[id].source, 'module', `${id} 状态应取 modules`)
   for (const id of ['open-native', 'turn-changes', 'find', 'rewind', 'workspace-order', 'suggest', 'optimize', 'surgery', 'plan-mode', 'interrupt-continue']) {
     assert.equal(byId[id].source, 'feature', `${id} 状态应取 features`)
   }
@@ -1068,11 +1117,35 @@ check('设置页首页模式：3 组 13 张功能卡与入口映射', () => {
   assert.ok(cardSlice.includes("'data-comfort-home-card'") && cardSlice.includes("onClick: () => setView(card.page)"), '首页卡片缺入口标记或点击切换')
   assert.equal(cardSlice.includes('Toggle'), false, '首页卡片不应包含开关')
   assert.ok(src.includes("gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))'"), '首页网格应为两列自适应布局')
+  assert.ok(src.includes("gridTemplateRows: 'auto 1fr auto'") && !src.includes("alignContent: 'start'"), '首页卡片应把底部操作栏固定到底部')
+  assert.ok(src.includes("homeCardFoot: { display: 'flex', alignItems: 'center'"), '首页卡片底部栏应垂直居中')
   assert.ok(src.includes("h('h4', { style: S.homeGroupTitle }") && src.includes('cardStatusText(card)'), '首页分组小标题或状态渲染缺失')
-  assert.ok(src.includes("const [view, setView] = useState('home')") && src.includes("view !== 'home' ? h('div', { key: 'detail-nav'") && src.includes("'data-comfort-home-back'") && src.includes('pageLabel(view)'), '详情页返回首页导航缺失')
+  assert.ok(src.includes("const [view, setView] = useState('home')") && src.includes('function DetailNav') && src.includes('function DetailShell') && src.includes("'data-comfort-detail-nav'") && src.includes('pageLabel(view)'), '详情页返回首页导航或共用详情壳缺失')
+  assert.equal((src.match(/'data-comfort-home-back'/g) || []).length, 1, '返回首页按钮应只在 DetailNav 中渲染一次')
+  assert.ok(src.includes('function BackArrowIcon') && src.includes("stroke: 'currentColor'"), '返回按钮应为跟随主题色的左箭头图标')
+  const navStart = src.indexOf('function DetailNav')
+  const navEnd = src.indexOf('function DetailShell')
+  assert.ok(navStart > 0 && navEnd > navStart, '找不到 DetailNav')
+  const navSlice = src.slice(navStart, navEnd)
+  assert.ok(navSlice.includes("'aria-label': t('home.back')") && navSlice.includes("title: t('home.back')"), '返回箭头按钮缺少无障碍名称或悬停提示')
+  assert.ok(navSlice.includes('h(BackArrowIcon, { size: 16 })') && !navSlice.includes("}, t('home.back'))"), '返回按钮不应再显示文字')
+  const shellStart = src.indexOf('function DetailShell')
+  const settingsStart = src.indexOf('function SettingsCard')
+  assert.ok(shellStart > 0 && settingsStart > shellStart, '找不到 DetailShell / SettingsCard')
+  const shellSlice = src.slice(shellStart, settingsStart)
+  assert.ok(shellSlice.includes('h(DetailNav, { title, onBack })') && shellSlice.includes('notice || null'), 'DetailShell 未渲染返回栏或提示槽位')
+  assert.ok(shellSlice.indexOf('h(DetailNav, { title, onBack })') < shellSlice.indexOf('notice || null'), 'DetailShell 应把提示条放在返回栏之后')
+  assert.ok(shellSlice.includes('hidden: !active') && shellSlice.includes('children,'), 'DetailShell 应常驻面板并用 hidden 切换')
+  const detailUse = src.slice(settingsStart)
+  const shellUseAt = detailUse.indexOf('h(DetailShell, {')
+  const simpleAt = detailUse.indexOf("pagePanel('simple'")
+  const conditionalAt = detailUse.indexOf("pagePanel('conditional'")
+  const doomLoopAt = detailUse.indexOf("pagePanel('doomLoop'")
+  assert.ok(shellUseAt > 0 && simpleAt > shellUseAt && conditionalAt > simpleAt && doomLoopAt > conditionalAt, '详情面板未包进共用 DetailShell')
+  assert.ok(detailUse.includes('notice: noticeNode') && detailUse.includes("view === 'home' ? noticeNode : null"), '页面级保存提示未接入详情壳或首页')
   assert.ok(src.includes('ensureExtraPanel(view)'), '懒加载未改为按 view 触发')
 })
-check('设置页详情页保留 8 个面板且无标签栏残留', () => {
+check('设置页详情页保留 9 个面板且无标签栏残留', () => {
   const pagesMatch = src.match(/const SETTINGS_PAGES = \[([\s\S]*?)\n    \]/)
   assert.ok(pagesMatch, '找不到 SETTINGS_PAGES')
   const pages = [...pagesMatch[1].matchAll(/\['([^']+)',\s*'([^']+)'\]/g)].map((m) => [m[1], m[2]])
@@ -1085,8 +1158,9 @@ check('设置页详情页保留 8 个面板且无标签栏残留', () => {
     ['notify', 'tab.notify'],
     ['title', 'tab.title'],
     ['conditional', 'tab.conditional'],
-  ], 'SETTINGS_PAGES 应为八详情页且顺序固定')
-  for (const key of ['tab.simple', 'tab.plan', 'tab.continue', 'tab.surgery', 'tab.llm', 'tab.notify', 'tab.title', 'tab.conditional']) {
+    ['doomLoop', 'tab.doomLoop'],
+  ], 'SETTINGS_PAGES 应为九详情页且顺序固定')
+  for (const key of ['tab.simple', 'tab.plan', 'tab.continue', 'tab.surgery', 'tab.llm', 'tab.notify', 'tab.title', 'tab.conditional', 'tab.doomLoop']) {
     assert.ok(src.includes(`'${key}'`), `缺少详情页标题文案 ${key}`)
   }
   for (const old of ["'tab.find'", "'tab.rewind'", "'tab.workspace'"]) {
@@ -1100,9 +1174,9 @@ check('设置页详情页保留 8 个面板且无标签栏残留', () => {
   for (const old of ["'planMode.cardTitle': '计划模式'", "'tab.llm': 'LLM 体验优化'", "'tab.llmLoading': '正在加载 LLM 体验优化…'", "'tab.surgeryLoading': '正在加载上下文自压缩…'"]) {
     assert.equal(src.includes(old), false, `旧标签/加载文案残留 ${old}`)
   }
-  assert.equal((src.match(/pagePanel\('/g) || []).length, 8, 'pagePanel 数量应为 8')
+  assert.equal((src.match(/pagePanel\('/g) || []).length, 9, 'pagePanel 数量应为 9')
   const panelStart = (id) => src.indexOf(`pagePanel('${id}'`)
-  const ids = ['simple', 'plan-mode', 'interrupt-continue', 'surgery', 'llm', 'notify', 'title', 'conditional']
+  const ids = ['simple', 'plan-mode', 'interrupt-continue', 'surgery', 'llm', 'notify', 'title', 'conditional', 'doomLoop']
   const positions = ids.map(panelStart)
   for (let i = 0; i < ids.length; i++) assert.ok(positions[i] > 0, `缺少详情面板 ${ids[i]}`)
   for (let i = 1; i < positions.length; i++) assert.ok(positions[i] > positions[i - 1], `详情面板顺序错误：${ids[i]}`)
@@ -1131,11 +1205,11 @@ check('设置页详情页保留 8 个面板且无标签栏残留', () => {
   assert.equal(src.includes("'aria-selected'") || src.includes("'aria-controls'"), false, '旧标签关联属性残留')
   assert.equal(src.includes('ensureSettingsStyle'), false, '旧标签 hover 样式残留')
   assert.equal(src.includes('FEATURE_GRID'), false, '旧两列网格残留')
-  assert.ok(src.includes("'./client.notify.js'") && src.includes("'./client.title.js'") && src.includes("'./client.conditional.js'"), '并入面板的懒加载接线缺失')
+  assert.ok(src.includes("'./client.notify.js'") && src.includes("'./client.title.js'") && src.includes("'./client.conditional.js'") && src.includes("'./client.doom-loop.js'"), '并入面板的懒加载接线缺失')
 })
 check('并入的三个设置面板不再嵌套 Page 页头并响应总开关', () => {
   assert.ok(src.includes('h(snap.Component, { globalEnabled: enabled })'), '主客户端未向并入面板传总开关状态')
-  for (const file of ['client.notify.js', 'client.title.js', 'client.conditional.js']) {
+  for (const file of ['client.notify.js', 'client.title.js', 'client.conditional.js', 'client.doom-loop.js']) {
     const text = read(file)
     assert.equal(text.includes('return h(Page,'), false, `${file} 仍渲染独立 Page 页头`)
     assert.ok(text.includes('props.globalEnabled'), `${file} 未接收全局总开关状态`)
@@ -1158,7 +1232,7 @@ check('主入口把统一 /set 的嵌套命名空间推给三个模块', () => {
 })
 check('VERSION 单一来源', () => {
   assert.ok(read('src/version.js').includes(`VERSION = '${pkg.version}'`), 'src/version.js 与 package.json 版本不一致')
-  for (const f of ['src/constants.js', 'src/title/constants.js', 'src/conditional/constants.js', 'src/notify/host.js']) {
+  for (const f of ['src/constants.js', 'src/title/constants.js', 'src/conditional/constants.js', 'src/notify/host.js', 'src/doom-loop/constants.js']) {
     assert.equal(/VERSION\s*=\s*'/.test(read(f)), false, `${f} 仍定义 VERSION 常量`)
   }
 })
@@ -1168,7 +1242,7 @@ check('旧整份读写函数不再残留（防止误写统一设置）', () => {
   }
 })
 check('并入 chunk 的 locale 注册都走 ctx.effect', () => {
-  for (const f of ['client.notify.js', 'client.title.js', 'client.conditional.js']) {
+  for (const f of ['client.notify.js', 'client.title.js', 'client.conditional.js', 'client.doom-loop.js']) {
     assert.ok(/ctx\.effect\(\(\) => ctx\.locale\.register\(NS/.test(read(f)), `${f} 的 locale 注册未包 ctx.effect`)
   }
 })

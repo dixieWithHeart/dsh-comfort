@@ -7,7 +7,7 @@
  */
 
 import {
-  CONDITION_TYPES, DEFAULTS, MATCH_MODES, MAX_RULES, MAX_TEXT_LENGTH, SCOPE_TYPES,
+  CONDITION_TYPES, DEFAULTS, MATCH_MODES, MAX_CONDITIONS, MAX_RULES, MAX_TEXT_LENGTH, SCOPE_TYPES,
 } from './constants.js'
 
 function str (value, max) {
@@ -80,7 +80,7 @@ export function sanitizeRule (raw, index = 0) {
   // 条件允许为空：空条件 = 无条件，始终命中（常驻注入）。
   // 但仍要求有注入文本，否则这条规则没有任何效果。
   const conditions = Array.isArray(raw.conditions)
-    ? raw.conditions.map(sanitizeCondition).filter(Boolean).slice(0, 8)
+    ? raw.conditions.map(sanitizeCondition).filter(Boolean).slice(0, MAX_CONDITIONS)
     : []
   // 声明了条件却一条都无法识别 → 整条规则不合法。
   // 若退化成“无条件”，一次误存就把“工具触发”变成“每步注入”，属语义反转
@@ -138,6 +138,9 @@ export function validateRules (raw) {
       return `第 ${i + 1} 条规则的 conditions 必须是数组`
     }
     const conditions = Array.isArray(rule.conditions) ? rule.conditions : []
+    if (conditions.length > MAX_CONDITIONS) {
+      return `第 ${i + 1} 条规则最多 ${MAX_CONDITIONS} 个条件（收到 ${conditions.length} 个）`
+    }
     for (let j = 0; j < conditions.length; j++) {
       const cond = conditions[j]
       // sanitize 对纯空白不 trim（保留成永不命中的条件）；提交侧按客户端同一口径拦住
@@ -152,6 +155,20 @@ export function validateRules (raw) {
     const text = str(rule.action && rule.action.text, MAX_TEXT_LENGTH)
     if (!text.trim()) return `第 ${i + 1} 条规则缺少注入内容`
     if (sanitizeRule(rule, i) === null) return `第 ${i + 1} 条规则无效`
+    if (rule.scope !== undefined) {
+      if (!rule.scope || typeof rule.scope !== 'object' || Array.isArray(rule.scope)) {
+        return `第 ${i + 1} 条规则的 scope 必须是对象`
+      }
+      if (!SCOPE_TYPES.includes(rule.scope.type)) {
+        return `第 ${i + 1} 条规则的 scope.type 无效（应为 ${SCOPE_TYPES.join(' / ')}）`
+      }
+      if (rule.scope.type !== 'global' && !str(rule.scope.value, 400).trim()) {
+        return `第 ${i + 1} 条规则的 scope.value 不能为空（${rule.scope.type} 作用域）`
+      }
+    }
+    if (rule.match !== undefined && !MATCH_MODES.includes(rule.match)) {
+      return `第 ${i + 1} 条规则的 match 无效（应为 ${MATCH_MODES.join(' / ')}）`
+    }
     const id = str(rule.id, 60)
     if (id) {
       if (ids.has(id)) return `第 ${i + 1} 条规则的 id 与前面规则重复`

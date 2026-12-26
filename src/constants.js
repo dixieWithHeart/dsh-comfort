@@ -16,6 +16,7 @@ import { PLAN_PROMPT_MAX_CHARS } from './plan-prompt.js'
 import { DEFAULTS as NOTIFY_OPTIONS, settingsFromOptions as notifySettingsFromOptions } from './notify/host.js'
 import { DEFAULTS as TITLE_DEFAULTS } from './title/constants.js'
 import { DEFAULTS as CONDITIONAL_DEFAULTS } from './conditional/constants.js'
+import { resolveOptions as resolveDoomLoopOptions } from './doom-loop/settings.js'
 
 export { VERSION } from './version.js'
 
@@ -81,6 +82,7 @@ export const DEFAULTS = {
   notify: NOTIFY_DEFAULTS,
   title: { ...TITLE_DEFAULTS },
   conditional: { ...CONDITIONAL_DEFAULTS },
+  doomLoop: resolveDoomLoopOptions({}),
 }
 
 /**

@@ -65,3 +65,17 @@
         conditional:
           enabled: true
           rules: []
+        # ── 并入的推理死循环防护（原 dsh-doom-loop-guard 1.6.3，2026-12-26 并入）──
+        # 设置页写入 ~/.dsh/dsh-comfort.json 的 doomLoop 命名空间；这里是启动默认值。
+        doomLoop:
+          enabled: true
+          preset: standard
+          intervention: nudge
+          warnAbovePercent: 50
+          autoResume: true
+          maxConsecutiveCuts: 3
+          soundEnabled: true
+          notifyEnabled: true
+          soundCooldownMs: 5000
+          soundset: rise
+          soundPath: ''

@@ -109,7 +109,7 @@ window.__ModuleLoader__.load({
       },
     ]
 
-    /** 设置页 8 个详情页（顺序固定）：详情页标题与冒烟测试均以此为准。 */
+    /** 设置页 9 个详情页（顺序固定）：详情页标题与冒烟测试均以此为准。 */
     const SETTINGS_PAGES = [
       ['simple', 'tab.simple'],
       ['plan-mode', 'tab.plan'],
@@ -119,10 +119,11 @@ window.__ModuleLoader__.load({
       ['notify', 'tab.notify'],
       ['title', 'tab.title'],
       ['conditional', 'tab.conditional'],
+      ['doomLoop', 'tab.doomLoop'],
     ]
 
     /**
-     * 首页功能卡片分组（13 张卡）：简单功能 5 张、调用 LLM 的功能 3 张、其他功能 5 张。
+     * 首页功能卡片分组（14 张卡）：简单功能 5 张、调用 LLM 的功能 3 张、其他功能 6 张。
      * page 指向 SETTINGS_PAGES 的详情页 id；source 指定状态取自 /state 的 features 还是 modules。
      */
     const HOME_GROUPS = [
@@ -155,6 +156,7 @@ window.__ModuleLoader__.load({
           { id: 'notify', titleKey: 'tab.notify', descKey: 'home.card.notify.desc', page: 'notify', source: 'module', stateKey: 'notify' },
           { id: 'title', titleKey: 'tab.title', descKey: 'home.card.title.desc', page: 'title', source: 'module', stateKey: 'title' },
           { id: 'conditional', titleKey: 'tab.conditional', descKey: 'home.card.conditional.desc', page: 'conditional', source: 'module', stateKey: 'conditional' },
+          { id: 'doomLoop', titleKey: 'tab.doomLoop', descKey: 'home.card.doomLoop.desc', page: 'doomLoop', source: 'module', stateKey: 'doomLoop' },
         ],
       },
     ]
@@ -334,6 +336,7 @@ window.__ModuleLoader__.load({
         'home.card.notify.desc': '回合完成、中断、出错或提问时发声并可弹通知。',
         'home.card.title.desc': '会话标题规则、来源显示与 Agent 命名指引。',
         'home.card.conditional.desc': '满足条件时按需注入一段约定，条件不变时不重复。',
+        'home.card.doomLoop.desc': '检测推理中的重复循环，命中时提醒、截断或响铃。',
         'tab.simple': '简单功能',
         'tab.plan': '计划模式',
         'tab.continue': '中断继续',
@@ -352,6 +355,9 @@ window.__ModuleLoader__.load({
         'tab.conditional': '条件规则',
         'tab.conditionalLoading': '正在加载条件规则设置…',
         'tab.conditionalError': '条件规则设置加载失败：{error}',
+        'tab.doomLoop': '推理死循环防护',
+        'tab.doomLoopLoading': '正在加载推理死循环防护…',
+        'tab.doomLoopError': '推理死循环防护加载失败：{error}',
         localeFallback: 'locale 服务不可用：界面文案固定中文',
       },
       en: {
@@ -527,6 +533,7 @@ window.__ModuleLoader__.load({
         'home.card.notify.desc': 'Chimes and can toast when a turn finishes, is interrupted, fails, or asks a question.',
         'home.card.title.desc': 'Session title rules, origin display, and agent naming guidance.',
         'home.card.conditional.desc': 'Injects a block when conditions match; unchanged text is not re-injected.',
+        'home.card.doomLoop.desc': 'Detects repetitive reasoning loops and nudges, cuts, or chimes on a hit.',
         'tab.simple': 'Simple',
         'tab.plan': 'Plan mode',
         'tab.continue': 'Auto-continue',
@@ -545,6 +552,9 @@ window.__ModuleLoader__.load({
         'tab.conditional': 'Conditional rules',
         'tab.conditionalLoading': 'Loading conditional rule settings…',
         'tab.conditionalError': 'Failed to load conditional rule settings: {error}',
+        'tab.doomLoop': 'Doom loop guard',
+        'tab.doomLoopLoading': 'Loading doom loop guard…',
+        'tab.doomLoopError': 'Failed to load doom loop guard: {error}',
         localeFallback: 'locale service unavailable: UI text stays in Chinese',
       },
     }
@@ -944,11 +954,12 @@ window.__ModuleLoader__.load({
       return snap
     }
 
-    // ── 并入三个原独立插件的设置面板：按标签首次激活时懒加载 chunk ──────────
+    // ── 并入原独立插件的设置面板（提示音 / 会话标题 / 条件规则 / 推理死循环防护）：按标签首次激活时懒加载 chunk ──
     const EXTRA_PANEL_DEFS = {
       notify: { chunk: './client.notify.js' },
       title: { chunk: './client.title.js' },
       conditional: { chunk: './client.conditional.js' },
+      doomLoop: { chunk: './client.doom-loop.js' },
     }
     const extraPanels = {}
     for (const id of Object.keys(EXTRA_PANEL_DEFS)) {
@@ -1320,16 +1331,25 @@ window.__ModuleLoader__.load({
         color: C.text,
         fontFamily: 'inherit',
         width: '100%',
-        alignContent: 'start',
+        alignSelf: 'stretch',
+        gridTemplateRows: 'auto 1fr auto',
       },
       homeCardTitle: { fontSize: '14px', fontWeight: 600, lineHeight: 1.4 },
       homeCardDesc: { fontSize: '12.5px', lineHeight: 1.6, color: C.dim },
-      homeCardFoot: { display: 'flex', alignItems: 'baseline', gap: '8px' },
+      homeCardFoot: { display: 'flex', alignItems: 'center', gap: '8px' },
       homeCardStatus: { fontSize: '12px', color: C.dim, flex: '1 1 auto' },
       homeCardEnter: { fontSize: '12px', color: C.text, fontWeight: 500, whiteSpace: 'nowrap' },
       detailNav: { display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' },
-      detailBack: { ...S_BASE.link },
+      detailBack: {
+        ...S_BASE.link,
+        display: 'inline-flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        padding: '5px 8px',
+        lineHeight: 0,
+      },
       detailTitle: { fontSize: '14px', fontWeight: 600, margin: 0, lineHeight: 1.4 },
+      detailShell: PAGE_PANEL,
       planPrompt: { ...S_BASE.textarea, minHeight: '180px' },
       promptBar: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', justifyContent: 'space-between' },
     }
@@ -1379,6 +1399,51 @@ window.__ModuleLoader__.load({
       )
     }
 
+    /** 返回箭头：线条风格与设置页图标一致，描边跟随 currentColor，自动适配亮 / 暗主题。 */
+    function BackArrowIcon ({ size }) {
+      const px = Number(size) || 16
+      return h('svg', {
+        width: px, height: px, viewBox: '0 0 24 24', fill: 'none',
+        stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round',
+        'aria-hidden': 'true', focusable: 'false',
+      },
+        h('path', { d: 'M19 12H5' }),
+        h('path', { d: 'M11 6l-6 6 6 6' }),
+      )
+    }
+
+    /** 详情页返回栏：返回箭头按钮 + 当前页标题；九个详情页共用这一份，模块内部不各自实现返回入口。 */
+    function DetailNav ({ title, onBack }) {
+      return h('div', { style: S.detailNav, 'data-comfort-detail-nav': '' },
+        h('button', {
+          type: 'button',
+          style: S.detailBack,
+          'aria-label': t('home.back'),
+          title: t('home.back'),
+          'data-comfort-home-back': '',
+          onClick: onBack,
+        }, h(BackArrowIcon, { size: 16 })),
+        h('h4', { style: S.detailTitle }, title),
+      )
+    }
+
+    /**
+     * 详情页壳：返回栏固定在内容最上方，页面级保存/错误提示渲染在返回栏之后，
+     * 避免提示条出现时把返回按钮往下推；各 chunk 面板内的状态行保持在内容区顶部（返回栏下方）。
+     * 面板常驻 DOM 仅用 hidden 切换，保留未提交草稿。
+     */
+    function DetailShell ({ active, title, onBack, notice, children }) {
+      return h('div', {
+        key: 'detail-shell',
+        hidden: !active,
+        style: active ? S.detailShell : S.pagePanelHidden,
+      },
+        active ? h(DetailNav, { title, onBack }) : null,
+        active ? notice || null : null,
+        children,
+      )
+    }
+
     function SettingsCard () {
       const s = useStore()
       const [view, setView] = useState('home')
@@ -1387,6 +1452,7 @@ window.__ModuleLoader__.load({
       const notifyPanel = useExtraPanel('notify')
       const titlePanel = useExtraPanel('title')
       const conditionalPanel = useExtraPanel('conditional')
+      const doomLoopPanel = useExtraPanel('doomLoop')
       useEffect(() => {
         if (Object.prototype.hasOwnProperty.call(EXTRA_PANEL_DEFS, view)) ensureExtraPanel(view)
       }, [view])
@@ -1684,6 +1750,9 @@ window.__ModuleLoader__.load({
         ? h(snap.Component, { globalEnabled: enabled })
         : h('p', { style: S.hint, role: snap.error ? 'alert' : undefined },
             snap.error ? t('tab.' + id + 'Error', { error: snap.error }) : t('tab.' + id + 'Loading'))
+      const noticeNode = msg
+        ? h(StatusLine, { key: 'view-notice', state: msg.bad ? 'error' : 'saved', text: msg.text })
+        : null
 
       return h(Page, {
         title: t('title'),
@@ -1701,17 +1770,14 @@ window.__ModuleLoader__.load({
         footer: t('footer', { path: s.settingsPath || '~/.dsh/dsh-comfort.json' }),
         children: [
           h('div', { key: 'view-top', ref: viewTopRef, 'aria-hidden': 'true' }),
-          msg ? h(StatusLine, { state: msg.bad ? 'error' : 'saved', text: msg.text }) : null,
+          view === 'home' ? noticeNode : null,
           homePanel,
-          view !== 'home' ? h('div', { key: 'detail-nav', style: S.detailNav },
-            h('button', {
-              type: 'button',
-              style: S.detailBack,
-              'data-comfort-home-back': '',
-              onClick: () => setView('home'),
-            }, t('home.back')),
-            h('h4', { style: S.detailTitle }, pageLabel(view)),
-          ) : null,
+          h(DetailShell, {
+            active: view !== 'home',
+            title: pageLabel(view),
+            onBack: () => setView('home'),
+            notice: noticeNode,
+          }, [
           pagePanel('simple', [
             featureCard('open-native', null, h('span', { style: KEYCAP_ROW },
               h(Keycap, null, t('key.rightClick')),
@@ -1882,6 +1948,8 @@ window.__ModuleLoader__.load({
           pagePanel('notify', extraPanelNode('notify', notifyPanel)),
           pagePanel('title', extraPanelNode('title', titlePanel)),
           pagePanel('conditional', extraPanelNode('conditional', conditionalPanel)),
+          pagePanel('doomLoop', extraPanelNode('doomLoop', doomLoopPanel)),
+          ]),
         ],
       })
     }

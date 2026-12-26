@@ -33,6 +33,7 @@ import { planPromptSummary } from './src/plan-prompt.js'
 import { applyNotify } from './src/notify/host.js'
 import { applyTitle } from './src/title/index.js'
 import { applyConditional } from './src/conditional/index.js'
+import { applyDoomLoop } from './src/doom-loop/host.js'
 
 /** Loader identity for this plugin entry. 与 patch 行 id 一致。 */
 export const name = 'dsh-comfort'
@@ -77,6 +78,7 @@ export function apply (ctx, config) {
       notify: Boolean(settings.enabled && settings.notify.enabled),
       title: Boolean(settings.enabled && settings.title.enabled),
       conditional: Boolean(settings.enabled && settings.conditional.enabled),
+      doomLoop: Boolean(settings.enabled && settings.doomLoop && settings.doomLoop.enabled),
     },
     settingsPath: settingsPath(),
     prompts: promptSummary(settings),
@@ -124,6 +126,14 @@ export function apply (ctx, config) {
   } else {
     log.warn('session 服务注入不可用：会话标题模块未加载')
   }
+
+  /** 并入的推理死循环防护：事件存储/音效/通知/上下文压力投影/llm/stream 监听与新路由。 */
+  const doomLoopHandle = applyDoomLoop(ctx, {
+    getSettings: () => settings.doomLoop,
+    persist: (slice) => persistModule('doomLoop', slice),
+    isEnabled: () => Boolean(settings.enabled),
+    log,
+  })
 
   /** LLM 体验优化宿主侧：推荐 / 优化辅助调用、上下文自压缩工具与主动模式提示。 */
   const llmHost = createLlmHost(ctx, { getSettings: () => settings, log })
@@ -197,8 +207,9 @@ export function apply (ctx, config) {
             // 置顶是显式动作：即使自动排序关闭，也要立即把它移到最前
             reorder: () => workspaceOrder.reorderNow(true),
             onSettingsChange: (next) => {
-              // 统一 /set 可带 notify / title / conditional 嵌套补丁：同步三个模块的本地副本，
-              // 否则页面显示已改而运行行为仍旧，模块下次保存还会把补丁覆盖回去
+              // 统一 /set 可带 notify / title / conditional / doomLoop 嵌套补丁：前三者同步本地副本，
+              // 否则页面显示已改而运行行为仍旧，模块下次保存还会把补丁覆盖回去；
+              // doomLoop 每次实时读取统一设置分片，无需缓存同步。
               if (notifyHandle && typeof notifyHandle.syncSettings === 'function') notifyHandle.syncSettings(next.notify)
               if (conditionalHandle && typeof conditionalHandle.syncSettings === 'function') conditionalHandle.syncSettings(next.conditional)
               if (titleHandle && typeof titleHandle.syncSettings === 'function') titleHandle.syncSettings(next.title)
@@ -208,6 +219,7 @@ export function apply (ctx, config) {
             log,
           }),
           ...createLlmRoutes({ assist: llmHost.llmAssist, surgery: llmHost.surgeryService, log }),
+          ...(Array.isArray(doomLoopHandle.routes) ? doomLoopHandle.routes : []),
         ]
         /**
          * 连接准入（0.3.0 实测）：路由注册时显式声明 `auth: 'required'`，宿主 WebServer

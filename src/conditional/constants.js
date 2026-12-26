@@ -41,6 +41,9 @@ export const MAX_RULES = 20
 /** 单条注入文本上限（字符）。 */
 export const MAX_TEXT_LENGTH = 2000
 
+/** 单条规则的条件数量上限（sanitize 与严格提交校验共用）。 */
+export const MAX_CONDITIONS = 8
+
 /** 渲染后的注入内容上限，超出截断。 */
 export const MAX_RENDER_CHARS = 4000
 

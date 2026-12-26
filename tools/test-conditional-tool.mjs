@@ -170,6 +170,19 @@ async function run () {
     assert.deepEqual(saved.scope, { type: 'session', value: 'sess-current' })
   })
 
+  await check('create / update 拒绝非法 conditions 与 action，不静默退化成无条件', async () => {
+    const h = harness([{ ...CONTEXT_RULE, id: 'keep', name: '旧', enabled: true, scope: { type: 'global' }, match: 'all' }])
+    const badCond = await h.tool.execute({ action: 'update', rule: { id: 'keep', conditions: null } }, RUN)
+    assert.equal(badCond.ok, false, 'update conditions:null 应拒绝')
+    const badCreate = await h.tool.execute({ action: 'create', rule: { name: 'x', conditions: 'nope', action: { text: 'x' } } }, RUN)
+    assert.equal(badCreate.ok, false, 'create conditions 非数组应拒绝')
+    const badAction = await h.tool.execute({ action: 'update', rule: { id: 'keep', action: 'x' } }, RUN)
+    assert.equal(badAction.ok, false, 'update action 非对象应拒绝')
+    const badScope = await h.tool.execute({ action: 'create', rule: { name: 'x', scope: { type: 'bogus', value: 'x' }, conditions: [], action: { text: 'x' } } }, RUN)
+    assert.equal(badScope.ok, false, '非法 scope.type 应拒绝')
+    assert.equal(h.settings().rules[0].conditions.length, CONTEXT_RULE.conditions.length)
+  })
+
   // ── delete ───────────────────────────────────────────────────────
   await check('delete 按 id 删除', async () => {
     const h = harness([{ ...CONTEXT_RULE, id: 'gone', name: 'g', enabled: true, scope: { type: 'global' }, match: 'all' }])
