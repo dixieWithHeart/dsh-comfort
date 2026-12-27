@@ -9,7 +9,7 @@
 //   2. 宿主缺失时读取插件持久化的文件列表（`/api/dsh-comfort/changes`）；
 //   3. 外观与 DOM 结构对齐宿主原生改动卡（ChangedFiles），没有 diff 预览。
 //
-// 约定同 client.find.js：只导出 mount，所有注册在 mount 内完成并返回 disposer。
+// 约定同 client.rewind.js：只导出 mount，所有注册在 mount 内完成并返回 disposer。
 
 window.__ModuleLoader__.load({
   id: 'dsh-comfort',

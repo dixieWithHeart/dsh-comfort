@@ -223,7 +223,7 @@ await check('旧 dsh-comfort-by-llm.json 迁移到 dsh-comfort.json（llmEnabled
     const loaded = settingsMod.loadSettings(silentLog, { ...DEFAULTS })
     assert.equal(loaded.enabled, true, '基础总开关不能被旧 LLM 的 enabled 覆盖')
     assert.equal(loaded.rewindEnabled, true)
-    assert.equal(loaded.findEnabled, false)
+    assert.equal('findEnabled' in loaded, false, '已移除的查找设置键应在迁移时被清理')
     assert.equal(loaded.llmEnabled, false, '旧 LLM enabled 应改名为 llmEnabled 迁移')
     assert.equal(loaded.suggestEnabled, false)
     assert.equal(loaded.suggestAuto, false)

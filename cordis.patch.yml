@@ -18,8 +18,6 @@
         planAutoEnterPrompt: ''
         # 不自动在侧边栏打开计划（false = 保持宿主原逻辑）。
         planSuppressSidebarOpen: false
-        # 会话内查找：Ctrl+F 打开查找条，只搜当前会话的消息流。
-        findEnabled: true
         # 会话撤回：用户消息行常显 ↶ 按钮。
         rewindEnabled: true
         # 撤回时是否恢复该回合改过的文本文件（默认关，误恢复风险高）。

@@ -3,7 +3,7 @@
  *
  * 后续加功能时的位置：
  *   · 纯宿主能力（要读写会话、抓 fs 变更）→ 在 src/ 下新建模块，在此处注入；
- *   · 纯浏览器能力（点卡片、查找条）→ 客户端 client.js 的 FEATURES 注册表加一项，
+ *   · 纯浏览器能力（点卡片、撤回按钮等）→ 客户端 client.js 的 FEATURES 注册表加一项，
  *     实现放 client.<feature>.js chunk（`require.async('./client.xxx.js')`）。
  *
  * 三条装配规则：

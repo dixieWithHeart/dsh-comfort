@@ -34,8 +34,6 @@ window.__ModuleLoader__.load({
     const NS = 'comfort'
     /** 与 src/constants.js 的 DEFAULTS.rewindMaxFileMB 一致；settings 缺失时兜底。 */
     const DEFAULT_MAX_FILE_MB = 16
-    const DEFAULT_FIND_LIST_LIMIT = 100
-    const DEFAULT_FIND_CONTEXT_CHARS = 50
     /** 与宿主 STRING_LIMITS.continueWhitelist / continueBlacklist 一致；超长提交会被服务端回退。 */
     const MAX_CONTINUE_LIST_CHARS = 2000
 
@@ -78,12 +76,6 @@ window.__ModuleLoader__.load({
         descKey: 'feature.planAutoEnter.desc',
       },
       {
-        id: 'find',
-        settingsKey: 'findEnabled',
-        titleKey: 'feature.find.title',
-        descKey: 'feature.find.desc',
-      },
-      {
         id: 'rewind',
         settingsKey: 'rewindEnabled',
         titleKey: 'feature.rewind.title',
@@ -123,7 +115,7 @@ window.__ModuleLoader__.load({
     ]
 
     /**
-     * 首页功能卡片分组（14 张卡）：简单功能 5 张、调用 LLM 的功能 3 张、其他功能 6 张。
+     * 首页功能卡片分组（13 张卡）：简单功能 4 张、调用 LLM 的功能 3 张、其他功能 6 张。
      * page 指向 SETTINGS_PAGES 的详情页 id；source 指定状态取自 /state 的 features 还是 modules。
      */
     const HOME_GROUPS = [
@@ -133,7 +125,6 @@ window.__ModuleLoader__.load({
         cards: [
           { id: 'open-native', titleKey: 'feature.openNative.title', descKey: 'home.card.openNative.desc', page: 'simple', source: 'feature', stateKey: 'open-native' },
           { id: 'turn-changes', titleKey: 'feature.turnChanges.title', descKey: 'home.card.turnChanges.desc', page: 'simple', source: 'feature', stateKey: 'turn-changes' },
-          { id: 'find', titleKey: 'feature.find.title', descKey: 'home.card.find.desc', page: 'simple', source: 'feature', stateKey: 'find' },
           { id: 'rewind', titleKey: 'feature.rewind.title', descKey: 'home.card.rewind.desc', page: 'simple', source: 'feature', stateKey: 'rewind' },
           { id: 'workspace-order', titleKey: 'feature.workspaceOrder.title', descKey: 'home.card.workspaceOrder.desc', page: 'simple', source: 'feature', stateKey: 'workspace-order' },
         ],
@@ -192,16 +183,6 @@ window.__ModuleLoader__.load({
         'planMode.promptChars': '{count} / {max} 字符',
         'planMode.promptHint': '默认只含保守的进入触发规则（何时调用 enter_plan_mode）；可按需补充进入后的探索、提问与计划写法。失焦保存，下一次模型请求生效（无需重启 DSH）。留空或点“恢复默认提示词”使用内置默认。',
         'planMode.promptReset': '恢复默认提示词',
-        'feature.find.title': '会话内查找',
-        'feature.find.desc': 'Ctrl+F 搜当前会话（含代码块与工具卡片），不搜输入框与侧栏。',
-        'feature.find.list': '结果列表',
-        'feature.find.listDesc': '在查找条下方列出命中与上下文；关掉只留计数与跳转。',
-        'feature.find.listLimit': '列表条数',
-        'feature.find.listLimitHint': '超出的命中仍可跳转，只是不列出。',
-        'feature.find.contextChars': '上下文长度',
-        'feature.find.contextCharsHint': '每条命中前后显示的字数。',
-        'find.listLimitValue': '{value} 条',
-        'find.contextCharsValue': '{value} 字',
         'feature.rewind.title': '会话撤回',
         'feature.rewind.desc': '点消息旁的 ↶ 撤回该消息及之后内容，原文回到输入框。',
         'feature.rewind.confirm': '二次确认',
@@ -252,34 +233,6 @@ window.__ModuleLoader__.load({
         'rewind.failNotLive': '会话已关闭，无法撤回',
         'rewind.failBusy': '回合 20 秒内没有停下，请稍后重试',
         'rewind.failRejected': '宿主拒绝了撤回标记',
-        'find.nav': '会话内查找',
-        'find.placeholder': '在会话中查找',
-        'find.regexPlaceholder': '正则表达式',
-        'find.none': '无结果',
-        'find.prev': '上一个',
-        'find.next': '下一个',
-        'find.close': '关闭查找',
-        'find.regex': '正则',
-        'find.regexOn': '正则模式：写错就地报错',
-        'find.badRegex': '正则无效：{error}',
-        'find.expandFailed': '折叠块没有展开，跳转已取消',
-        'find.filter.all': '全部',
-        'find.filter.user': '用户',
-        'find.filter.assistant': '助手',
-        'find.filter.reasoning': '思考',
-        'find.filter.tool': '工具',
-        'find.role.user': '用户',
-        'find.role.assistant': '助手',
-        'find.role.reasoning': '思考',
-        'find.role.tool': '工具',
-        'find.role.other': '其他',
-        'find.caseSensitive': '区分大小写',
-        'find.caseSensitiveLabel': 'Aa',
-        'find.wholeWord': '全词匹配：只认两侧不是字母、数字、下划线的命中',
-        'find.wholeWordLabel': '词',
-        'find.turn': '第 {turn} 回合',
-        'find.more': '还有 {count} 条未显示',
-        'find.outsideList': '当前第 {index} 条不在列表里',
         'turnChanges.title': '已编辑 {count} 个文件',
         'turnChanges.singleTitle': '已编辑 {name}',
         'turnChanges.added': '+{count}',
@@ -325,7 +278,6 @@ window.__ModuleLoader__.load({
         'home.card.optimize.title': '优化输入提示词',
         'home.card.openNative.desc': '交付卡片与轮末改动卡：右键用系统默认程序打开原文件。',
         'home.card.turnChanges.desc': '重启或重开会话后，旧回合的改动文件卡仍然保留。',
-        'home.card.find.desc': 'Ctrl+F 在当前会话消息流里查找并跳转。',
         'home.card.rewind.desc': '把一条用户消息及之后内容撤回，原文回到输入框。',
         'home.card.workspaceOrder.desc': '按最近对话时间自动排列左侧工作区；可置顶。',
         'home.card.suggest.desc': '回合结束后在输入框上方推荐 3 条后续提示词。',
@@ -389,16 +341,6 @@ window.__ModuleLoader__.load({
         'planMode.promptChars': '{count} / {max} chars',
         'planMode.promptHint': 'By default this only contains conservative entry triggers (when to call enter_plan_mode); add exploration, asking, and plan-writing guidance if needed. Saved on blur and takes effect on the next model request without restarting DSH. Leave blank or click Restore to use the built-in default.',
         'planMode.promptReset': 'Restore default prompt',
-        'feature.find.title': 'Find in conversation',
-        'feature.find.desc': 'Ctrl+F searches the current conversation (code blocks and tool cards included), never inputs or the sidebar.',
-        'feature.find.list': 'Result list',
-        'feature.find.listDesc': 'Lists matches and context under the find bar; off keeps only the counter and the jump.',
-        'feature.find.listLimit': 'List rows',
-        'feature.find.listLimitHint': 'Matches beyond the limit still jump; they are just not listed.',
-        'feature.find.contextChars': 'Context length',
-        'feature.find.contextCharsHint': 'Characters shown around each match.',
-        'find.listLimitValue': '{value} rows',
-        'find.contextCharsValue': '{value} chars',
         'feature.rewind.title': 'Rewind a message',
         'feature.rewind.desc': 'Click ↶ next to a message to withdraw it and everything after; the text returns to the composer.',
         'feature.rewind.confirm': 'Second-click confirmation',
@@ -449,34 +391,6 @@ window.__ModuleLoader__.load({
         'rewind.failNotLive': 'The session is closed and cannot be rewound',
         'rewind.failBusy': 'The running turn did not stop within 20 seconds',
         'rewind.failRejected': 'The host rejected the rewind marker',
-        'find.nav': 'Find in conversation',
-        'find.placeholder': 'Find in conversation',
-        'find.regexPlaceholder': 'Regular expression',
-        'find.none': 'No results',
-        'find.prev': 'Previous',
-        'find.next': 'Next',
-        'find.close': 'Close find',
-        'find.regex': 'Regex',
-        'find.regexOn': 'Regex mode: invalid patterns report inline',
-        'find.badRegex': 'Invalid regex: {error}',
-        'find.expandFailed': 'The collapsed block did not open; the jump was cancelled',
-        'find.filter.all': 'All',
-        'find.filter.user': 'You',
-        'find.filter.assistant': 'Assistant',
-        'find.filter.reasoning': 'Thinking',
-        'find.filter.tool': 'Tools',
-        'find.role.user': 'You',
-        'find.role.assistant': 'Assistant',
-        'find.role.reasoning': 'Thinking',
-        'find.role.tool': 'Tool',
-        'find.role.other': 'Other',
-        'find.caseSensitive': 'Match case',
-        'find.caseSensitiveLabel': 'Aa',
-        'find.wholeWord': 'Whole word: only matches not touching letters, digits, or underscores',
-        'find.wholeWordLabel': 'W',
-        'find.turn': 'Turn {turn}',
-        'find.more': '{count} more not shown',
-        'find.outsideList': 'Current #{index} is outside the list',
         'turnChanges.title': 'Edited {count} files',
         'turnChanges.singleTitle': 'Edited {name}',
         'turnChanges.added': '+{count}',
@@ -522,7 +436,6 @@ window.__ModuleLoader__.load({
         'home.card.optimize.title': 'Optimize prompt draft',
         'home.card.openNative.desc': 'Deliverable and turn-end change cards: right-click opens the original file in the system default app.',
         'home.card.turnChanges.desc': 'After a restart or reopening a session, old turns keep their changed-file cards.',
-        'home.card.find.desc': 'Ctrl+F searches the current conversation and jumps to matches.',
         'home.card.rewind.desc': 'Withdraw a user message and everything after; the text returns to the composer.',
         'home.card.workspaceOrder.desc': 'Orders workspaces by recent activity; pin to opt out.',
         'home.card.suggest.desc': 'Suggests three follow-up prompts above the composer after a turn.',
@@ -639,10 +552,6 @@ window.__ModuleLoader__.load({
         planAutoEnterEnabled: true,
         planAutoEnterPrompt: '',
         planSuppressSidebarOpen: false,
-        findEnabled: true,
-        findList: true,
-        findListLimit: 100,
-        findContextChars: 50,
         rewindEnabled: true,
         rewindConfirm: true,
         rewindRestoreFiles: false,
@@ -662,7 +571,6 @@ window.__ModuleLoader__.load({
         'open-native': true,
         'turn-changes': true,
         'plan-auto-enter': true,
-        find: true,
         rewind: true,
         'rewind-restore': false,
         'workspace-order': true,
@@ -1784,21 +1692,6 @@ window.__ModuleLoader__.load({
               h('span', null, t('feature.openNative.titleShort')),
             )),
             featureCard('turn-changes'),
-            featureCard('find', h(Stack, { gap: '12px' },
-              h(Row, {
-                title: t('feature.find.list'),
-                desc: t('feature.find.listDesc'),
-                control: featureToggle('findList', 'feature.find.list'),
-              }),
-              numberSlider(
-                'findListLimit', 'feature.find.listLimit', 'feature.find.listLimitHint',
-                20, 500, DEFAULT_FIND_LIST_LIMIT, 'find.listLimitValue', !Boolean(s.settings.findList),
-              ),
-              numberSlider(
-                'findContextChars', 'feature.find.contextChars', 'feature.find.contextCharsHint',
-                20, 200, DEFAULT_FIND_CONTEXT_CHARS, 'find.contextCharsValue', !Boolean(s.settings.findList),
-              ),
-            )),
             featureCard('rewind', h(Stack, { gap: '12px' },
               h(Row, {
                 title: t('feature.rewind.confirm'),
@@ -1972,7 +1865,33 @@ window.__ModuleLoader__.load({
       }
     }
 
-    const inject = ['slots', 'locale', 'remote', 'remote.session', 'contextMenus']
+    /**
+     * Cordis 0.4 起关联服务键名从 remote.<name> 改为 remote:<name>，旧点号键仅在 0.4 兼容层保留。
+     * 同时订阅两种键，谁先就绪触发一次回调，兼容 0.3 与 0.4；返回值释放两路注入。
+     */
+    function injectRemoteNamespace (ctx, name, callback) {
+      if (typeof ctx.inject !== 'function') return () => {}
+      let fired = false
+      const run = (child) => {
+        if (fired) return undefined
+        fired = true
+        return callback(child)
+      }
+      const disposers = []
+      for (const key of [`remote:${name}`, `remote.${name}`]) {
+        try {
+          const dispose = ctx.inject(['remote', key], run)
+          if (typeof dispose === 'function') disposers.push(dispose)
+        } catch { /* 某宿主不认该键时由另一路兜底 */ }
+      }
+      return () => {
+        for (const dispose of disposers) {
+          try { dispose() } catch { /* 已释放 */ }
+        }
+      }
+    }
+
+    const inject = ['slots', 'locale', 'remote', 'contextMenus']
 
     /** 交给宿主用系统默认程序打开。返回是否已受理（调用本身是异步的）。 */
     function openWithDefaultApp (ctx, path) {
@@ -2067,10 +1986,10 @@ window.__ModuleLoader__.load({
       // 原生打开：0.3.0 用 remote.desktopFiles；旧宿主没有该命名空间，回调不执行，走旧通道兜底
       desktopFiles = null
       if (typeof ctx.inject === 'function') {
-        ctx.inject(['remote', 'remote.desktopFiles'], (child) => {
-          desktopFiles = child.remote.desktopFiles
+        ctx.effect(() => injectRemoteNamespace(ctx, 'desktopFiles', (child) => {
+          desktopFiles = child && child.remote ? child.remote.desktopFiles : null
           return () => { desktopFiles = null }
-        })
+        }), 'dsh-comfort-desktop-files')
       }
 
       // 轮询：只在前台刷新，页面隐藏时停手
@@ -2149,26 +2068,6 @@ window.__ModuleLoader__.load({
           yield ctx.slots.register({ name: 'contextMenu.icon', key: 'comfort.workspace.pin' }, PinIcon)
           yield ctx.slots.register({ name: 'contextMenu.icon', key: 'comfort.workspace.unpin' }, PinFilledIcon)
         }), 'dsh-comfort-workspace-pin-icons')
-      }
-
-      // 功能三：会话内查找（独立 chunk；加载失败只影响查找，不影响其他功能）
-      // 总是加载：只在开关打开时加载会让“首次关着、之后开启”必须刷新页面才生效；
-      // chunk 内部每次按键都现读 featureOn('find')，关着时不接管。
-      if (typeof require.async === 'function') {
-        ctx.effect(() => {
-          let disposed = false
-          let disposeFind = null
-          require.async('./client.find.js')
-            .then((mod) => {
-              if (disposed) return
-              disposeFind = mod.mount(ctx, { t, featureOn, setting })
-            })
-            .catch((error) => console.warn(LOG, '查找功能加载失败：', error))
-          return () => {
-            disposed = true
-            if (typeof disposeFind === 'function') disposeFind()
-          }
-        }, 'dsh-comfort-find')
       }
 
       // 功能四：会话撤回（独立 chunk；加载失败只影响撤回）

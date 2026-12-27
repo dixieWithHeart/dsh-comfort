@@ -44,10 +44,6 @@ const BASE_DEFAULTS = {
   planAutoEnterPrompt: '',
   /** 不自动在侧边栏打开计划：客户端行为，默认关闭 = 保持宿主原逻辑。 */
   planSuppressSidebarOpen: false,
-  findEnabled: true,
-  findList: true,
-  findListLimit: 100,
-  findContextChars: 50,
   rewindEnabled: true,
   rewindConfirm: true,
   rewindRestoreFiles: false,
@@ -91,8 +87,6 @@ export const DEFAULTS = {
  */
 const BASE_NUMBER_LIMITS = {
   rewindMaxFileMB: { min: 1, max: 256 },
-  findListLimit: { min: 20, max: 500 },
-  findContextChars: { min: 20, max: 200 },
   continueMaxRetries: { min: 1, max: 100 },
 }
 
@@ -137,7 +131,6 @@ export const FEATURES = [
   { id: 'open-native', settingsKey: 'openNative' },
   { id: 'turn-changes', settingsKey: 'turnChangesEnabled' },
   { id: 'plan-auto-enter', settingsKey: 'planAutoEnterEnabled' },
-  { id: 'find', settingsKey: 'findEnabled' },
   { id: 'rewind', settingsKey: 'rewindEnabled' },
   { id: 'rewind-restore', settingsKey: 'rewindRestoreFiles' },
   { id: 'workspace-order', settingsKey: 'autoOrderWorkspaces' },
@@ -147,7 +140,7 @@ export const FEATURES = [
 /**
  * 每个功能此刻是否生效。
  * 总开关与功能开关是“与”关系：关掉总开关时全部停用，但设置页仍可打开。
- * @param {{ enabled: boolean, openNative: boolean, turnChangesEnabled: boolean, planAutoEnterEnabled: boolean, findEnabled: boolean, rewindEnabled: boolean, rewindRestoreFiles: boolean, autoOrderWorkspaces: boolean, continueEnabled: boolean }} settings
+ * @param {{ enabled: boolean, openNative: boolean, turnChangesEnabled: boolean, planAutoEnterEnabled: boolean, rewindEnabled: boolean, rewindRestoreFiles: boolean, autoOrderWorkspaces: boolean, continueEnabled: boolean }} settings
  * @returns {Record<string, boolean>}
  */
 export function featureState (settings) {

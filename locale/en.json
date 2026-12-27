@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Comfort",
-    "description": "Right-click cards to open files in the system app; Ctrl+F to find in the conversation; message rewind, workspace auto-order, historical turn changes, continue-after-interrupt, LLM suggestions, prompt optimization, context compaction, notification chimes, session title rules, conditional rules, and a doom loop guard."
+    "description": "Right-click cards to open files in the system app; message rewind, workspace auto-order, historical turn changes, continue-after-interrupt, LLM suggestions, prompt optimization, context compaction, notification chimes, session title rules, conditional rules, and a doom loop guard."
   }
 }

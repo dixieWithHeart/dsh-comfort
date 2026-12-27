@@ -47,16 +47,6 @@ window.__ModuleLoader__.load({
         'feature.openNative.titleShort': '打开原文件',
         'key.rightClick': '右键',
         'feature.openNative.desc': '交付卡片与轮末改动卡：右键 → 系统默认程序；左键 → 预览 / 审阅。',
-        'feature.find.title': '会话内查找',
-        'feature.find.desc': 'Ctrl+F 搜当前会话（含代码块与工具卡片），不搜输入框与侧栏。',
-        'feature.find.list': '结果列表',
-        'feature.find.listDesc': '在查找条下方列出命中与上下文；关掉只留计数与跳转。',
-        'feature.find.listLimit': '列表条数',
-        'feature.find.listLimitHint': '超出的命中仍可跳转，只是不列出。',
-        'feature.find.contextChars': '上下文长度',
-        'feature.find.contextCharsHint': '每条命中前后显示的字数。',
-        'find.listLimitValue': '{value} 条',
-        'find.contextCharsValue': '{value} 字',
         'feature.rewind.title': '会话撤回',
         'feature.rewind.desc': '点消息旁的撤回按钮撤回该消息及之后内容，原文回到输入框。',
         'feature.rewind.confirm': '二次确认',
@@ -159,34 +149,6 @@ window.__ModuleLoader__.load({
         'rewind.failNotLive': '会话已关闭，无法撤回',
         'rewind.failBusy': '回合 20 秒内没有停下，请稍后重试',
         'rewind.failRejected': '宿主拒绝了撤回标记',
-        'find.nav': '会话内查找',
-        'find.placeholder': '在会话中查找',
-        'find.regexPlaceholder': '正则表达式',
-        'find.none': '无结果',
-        'find.prev': '上一个',
-        'find.next': '下一个',
-        'find.close': '关闭查找',
-        'find.regex': '正则',
-        'find.regexOn': '正则模式：写错就地报错',
-        'find.badRegex': '正则无效：{error}',
-        'find.expandFailed': '折叠块没有展开，跳转已取消',
-        'find.filter.all': '全部',
-        'find.filter.user': '用户',
-        'find.filter.assistant': '助手',
-        'find.filter.reasoning': '思考',
-        'find.filter.tool': '工具',
-        'find.role.user': '用户',
-        'find.role.assistant': '助手',
-        'find.role.reasoning': '思考',
-        'find.role.tool': '工具',
-        'find.role.other': '其他',
-        'find.caseSensitive': '区分大小写',
-        'find.caseSensitiveLabel': 'Aa',
-        'find.wholeWord': '全词匹配：只认两侧不是字母、数字、下划线的命中',
-        'find.wholeWordLabel': '词',
-        'find.turn': '第 {turn} 回合',
-        'find.more': '还有 {count} 条未显示',
-        'find.outsideList': '当前第 {index} 条不在列表里',
         'turnChanges.title': '已编辑 {count} 个文件',
         'turnChanges.singleTitle': '已编辑 {name}',
         'turnChanges.added': '+{count}',
@@ -235,16 +197,6 @@ window.__ModuleLoader__.load({
         'feature.openNative.titleShort': 'Open file',
         'key.rightClick': 'Right-click',
         'feature.openNative.desc': 'Cards and turn-end change cards: right-click → system app; left-click → preview / review.',
-        'feature.find.title': 'Find in conversation',
-        'feature.find.desc': 'Ctrl+F searches the current conversation (code blocks and tool cards included), never inputs or the sidebar.',
-        'feature.find.list': 'Result list',
-        'feature.find.listDesc': 'Lists matches and context under the find bar; off keeps only the counter and the jump.',
-        'feature.find.listLimit': 'List rows',
-        'feature.find.listLimitHint': 'Matches beyond the limit still jump; they are just not listed.',
-        'feature.find.contextChars': 'Context length',
-        'feature.find.contextCharsHint': 'Characters shown around each match.',
-        'find.listLimitValue': '{value} rows',
-        'find.contextCharsValue': '{value} chars',
         'feature.rewind.title': 'Rewind a message',
         'feature.rewind.desc': 'Click the rewind button next to a message to withdraw it and everything after; the text returns to the composer.',
         'feature.rewind.confirm': 'Second-click confirmation',
@@ -347,34 +299,6 @@ window.__ModuleLoader__.load({
         'rewind.failNotLive': 'The session is closed and cannot be rewound',
         'rewind.failBusy': 'The running turn did not stop within 20 seconds',
         'rewind.failRejected': 'The host rejected the rewind marker',
-        'find.nav': 'Find in conversation',
-        'find.placeholder': 'Find in conversation',
-        'find.regexPlaceholder': 'Regular expression',
-        'find.none': 'No results',
-        'find.prev': 'Previous',
-        'find.next': 'Next',
-        'find.close': 'Close find',
-        'find.regex': 'Regex',
-        'find.regexOn': 'Regex mode: invalid patterns report inline',
-        'find.badRegex': 'Invalid regex: {error}',
-        'find.expandFailed': 'The collapsed block did not open; the jump was cancelled',
-        'find.filter.all': 'All',
-        'find.filter.user': 'You',
-        'find.filter.assistant': 'Assistant',
-        'find.filter.reasoning': 'Thinking',
-        'find.filter.tool': 'Tools',
-        'find.role.user': 'You',
-        'find.role.assistant': 'Assistant',
-        'find.role.reasoning': 'Thinking',
-        'find.role.tool': 'Tool',
-        'find.role.other': 'Other',
-        'find.caseSensitive': 'Match case',
-        'find.caseSensitiveLabel': 'Aa',
-        'find.wholeWord': 'Whole word: only matches not touching letters, digits, or underscores',
-        'find.wholeWordLabel': 'W',
-        'find.turn': 'Turn {turn}',
-        'find.more': '{count} more not shown',
-        'find.outsideList': 'Current #{index} is outside the list',
         'turnChanges.title': 'Edited {count} files',
         'turnChanges.singleTitle': 'Edited {name}',
         'turnChanges.added': '+{count}',
@@ -1533,6 +1457,32 @@ window.__ModuleLoader__.load({
     }
 
     // ═══ 6. 挂载（由 dsh-comfort 主客户端在 apply 中调用）═══════════════════
+    /**
+     * Cordis 0.4 起关联服务键名从 remote.<name> 改为 remote:<name>，旧点号键仅在 0.4 兼容层保留。
+     * 同时订阅两种键，谁先就绪触发一次回调，兼容 0.3 与 0.4；返回值释放两路注入。
+     */
+    function injectRemoteNamespace (ctx, name, callback) {
+      if (typeof ctx.inject !== 'function') return () => {}
+      let fired = false
+      const run = (child) => {
+        if (fired) return undefined
+        fired = true
+        return callback(child)
+      }
+      const disposers = []
+      for (const key of [`remote:${name}`, `remote.${name}`]) {
+        try {
+          const dispose = ctx.inject(['remote', key], run)
+          if (typeof dispose === 'function') disposers.push(dispose)
+        } catch { /* 某宿主不认该键时由另一路兜底 */ }
+      }
+      return () => {
+        for (const dispose of disposers) {
+          try { dispose() } catch { /* 已释放 */ }
+        }
+      }
+    }
+
     function mount (ctx) {
       if (ctx.locale && typeof ctx.locale.register === 'function' && typeof ctx.locale.bind === 'function') {
         ctx.effect(() => ctx.locale.register(NS, DICTS), 'dsh-comfort-llm-dicts')
@@ -1544,10 +1494,10 @@ window.__ModuleLoader__.load({
       // 模型目录：设置页优化卡片的模型下拉读取它（与 DSH 自带模型选择器同源）。
       modelsRemote = null
       if (typeof ctx.inject === 'function') {
-        ctx.inject(['remote', 'remote.models'], (child) => {
-          modelsRemote = child.remote.models
+        ctx.effect(() => injectRemoteNamespace(ctx, 'models', (child) => {
+          modelsRemote = child && child.remote ? child.remote.models : null
           return () => { modelsRemote = null }
-        })
+        }), 'dsh-comfort-llm-remote-models')
       }
 
       // 轮询：只在前台刷新，页面隐藏时停手。

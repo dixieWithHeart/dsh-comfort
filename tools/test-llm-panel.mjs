@@ -117,7 +117,7 @@ assert.equal(surgeryText.includes('优化输入提示词'), false, '自压缩视
 // ── mount(ctx)：locale 注册 / 远程模型注入 / 轮询 / 加载提示词助手 chunk ──
 const effects = []
 let localeRegistration = null
-let remoteInjectDeps = null
+const remoteInjectDeps = []
 const fetched = []
 globalThis.fetch = async (url) => {
   fetched.push(String(url))
@@ -145,7 +145,7 @@ const ctx = {
     },
   },
   inject (deps, cb) {
-    remoteInjectDeps = deps
+    remoteInjectDeps.push(deps)
     const cleanup = cb({ remote: { models: { catalog: async () => ({ ok: true, value: { groups: [] } }) } } })
     if (typeof cleanup === 'function') effects.push({ name: 'remote', dispose: cleanup })
   },
@@ -164,7 +164,8 @@ for (const [key, value] of Object.entries(localeRegistration.dicts.en)) {
   assert.equal(typeof value, 'string', `英文词典 ${key} 不是字符串`)
   assert.ok(value.length > 0, `英文词典 ${key} 为空`)
 }
-assert.deepEqual(remoteInjectDeps, ['remote', 'remote.models'])
+assert.ok(remoteInjectDeps.some((deps) => JSON.stringify(deps) === JSON.stringify(['remote', 'remote:models'])), '0.4 冒号键注入缺失')
+assert.ok(remoteInjectDeps.some((deps) => JSON.stringify(deps) === JSON.stringify(['remote', 'remote.models'])), '0.3 点号键注入缺失')
 assert.ok(asyncCalls.includes('./client.llm-assist.js'), '未加载提示词助手 chunk')
 assert.ok(effects.some((item) => item.name === 'dsh-comfort-llm-dicts'))
 assert.ok(effects.some((item) => item.name === 'dsh-comfort-llm-poll'))

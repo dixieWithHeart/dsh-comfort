@@ -82,12 +82,7 @@ check('整数默认值都有范围', () => {
     }
   }
 })
-check('chunk 与设置页的兜底值跟 DEFAULTS 一致', () => {
-  const chunk = read('client.find.js')
-  assert.ok(chunk.includes(`const DEFAULT_LIST_LIMIT = ${DEFAULTS.findListLimit}`), '列表条数兜底值与 DEFAULTS 不一致')
-  assert.ok(chunk.includes(`const DEFAULT_CONTEXT_CHARS = ${DEFAULTS.findContextChars}`), '上下文兜底值与 DEFAULTS 不一致')
-  assert.ok(src.includes(`const DEFAULT_FIND_LIST_LIMIT = ${DEFAULTS.findListLimit}`), '设置页条数默认值与 DEFAULTS 不一致')
-  assert.ok(src.includes(`const DEFAULT_FIND_CONTEXT_CHARS = ${DEFAULTS.findContextChars}`), '设置页上下文默认值与 DEFAULTS 不一致')
+check('设置页兜底值跟 DEFAULTS 一致', () => {
   assert.ok(src.includes(`const DEFAULT_MAX_FILE_MB = ${DEFAULTS.rewindMaxFileMB}`), '设置页文件上限默认值与 DEFAULTS 不一致')
 })
 check('默认值键集齐全', () =>
@@ -98,10 +93,6 @@ check('默认值键集齐全', () =>
     planAutoEnterEnabled: true,
     planAutoEnterPrompt: '',
     planSuppressSidebarOpen: false,
-    findEnabled: true,
-    findList: true,
-    findListLimit: 100,
-    findContextChars: 50,
     rewindEnabled: true,
     rewindConfirm: true,
     rewindRestoreFiles: false,
@@ -143,10 +134,6 @@ check('sanitize 接受已知布尔键', () => {
     planAutoEnterEnabled: false,
     planAutoEnterPrompt: '自定义计划提示词',
     planSuppressSidebarOpen: true,
-    findEnabled: false,
-    findList: false,
-    findListLimit: 200,
-    findContextChars: 80,
     rewindEnabled: false,
     rewindConfirm: false,
     rewindRestoreFiles: true,
@@ -435,7 +422,6 @@ check('GET state 带功能生效状态', () =>
     'open-native': true,
     'turn-changes': true,
     'plan-auto-enter': true,
-    find: true,
     rewind: true,
     'rewind-restore': false,
     'workspace-order': true,
@@ -506,7 +492,6 @@ check('POST set 后功能状态变化', () =>
     'open-native': false,
     'turn-changes': true,
     'plan-auto-enter': true,
-    find: true,
     rewind: true,
     'rewind-restore': false,
     'workspace-order': true,
@@ -624,7 +609,6 @@ check('总开关关闭时功能全部停用', () =>
     'open-native': false,
     'turn-changes': false,
     'plan-auto-enter': false,
-    find: false,
     rewind: false,
     'rewind-restore': false,
     'workspace-order': false,
@@ -755,14 +739,23 @@ check('旧设置结构迁移到新键集', () => {
     modifierPreview: true,
     contextMenuOpen: false,
     findEnabled: true,
+    findList: true,
+    findListLimit: 200,
+    findContextChars: 80,
   }))
   const loaded = loadSettings({ warn: () => {} }, DEFAULTS)
   assert.equal(loaded.openNative, false, '任一旧入口关闭时新开关应为关')
   assert.equal('contextMenuOpen' in loaded, false)
   assert.equal('modifierPreview' in loaded, false)
+  for (const key of ['findEnabled', 'findList', 'findListLimit', 'findContextChars']) {
+    assert.equal(key in loaded, false, `已移除的查找设置键 ${key} 不应残留`)
+  }
   const onDisk = JSON.parse(readFileSync(settingsPath(), 'utf8'))
   assert.equal(onDisk.openNative, false)
   assert.equal('contextMenuOpen' in onDisk, false)
+  for (const key of ['findEnabled', 'findList', 'findListLimit', 'findContextChars']) {
+    assert.equal(key in onDisk, false, `落盘设置不应保留已移除的 ${key}`)
+  }
 })
 
 check('旧 continueErrorCodes 合并进白名单并删除旧键', () => {
@@ -821,80 +814,26 @@ check('改动卡右键钩子存在', () => {
   assert.ok(src.includes("const CHANGES_SELECTOR = '[data-changed-files]'"), '缺少改动卡选择器')
   assert.ok(src.includes('aria-describedby'), '缺少从 aria-describedby 取路径的逻辑')
 })
-check('查找 chunk 声明正确', () => {
-  assert.ok(existsSync(join(ROOT, 'client.find.js')), '缺少 client.find.js')
-  const chunk = read('client.find.js')
-  assert.ok(chunk.includes(`id: '${pkg.name}'`), 'chunk id 与包名不一致')
-  assert.ok(chunk.includes("chunk: 'client.find.js'"), 'chunk 名与文件名不一致')
-  assert.ok(chunk.includes('return { mount }'), 'chunk 未导出 mount')
-  assert.ok(chunk.includes("'shell.overlay'"), 'chunk 未注册 shell.overlay 槽位')
-  assert.ok(chunk.includes('TreeWalker'), 'chunk 未使用 TreeWalker 收集文本')
-})
-check('查找支持正则模式', () => {
-  const chunk = read('client.find.js')
-  assert.ok(chunk.includes('new RegExp(query'), '未编译用户正则')
-  assert.ok(chunk.includes('find.badRegex'), '正则错误没有提示键')
-  assert.ok(chunk.includes('localStorage'), '正则偏好未持久化')
-  assert.ok(chunk.includes('match[0].length === 0'), '缺少零宽匹配保护')
-})
-check('非会话页不接管 Ctrl+F', () => {
-  const chunk = read('client.find.js')
-  assert.ok(chunk.includes('hasConversation()'), '缺少会话页判定')
-})
-check('Ctrl+F 是开关语义', () => {
-  const chunk = read('client.find.js')
-  assert.ok(chunk.includes('if (state.open) close()'), 'Ctrl+F 未实现再次按下关闭')
-})
-check('查找跳转有兜底与诊断', () => {
-  const chunk = read('client.find.js')
-  assert.ok(chunk.includes('scrollMarkIntoView'), '缺少按滚动容器定位')
-  assert.ok(chunk.includes('diagnoseJump'), '缺少跳转失败诊断')
-  assert.ok(chunk.includes('runSearch(state.query, state.regex, false)'), '高亮被重渲染擦除后未重扫')
-})
-check('折叠块命中先展开再跳转', () => {
-  const chunk = read('client.find.js')
-  assert.ok(chunk.includes("getAttribute('hidden') === 'until-found'"), '未识别宿主可展开的折叠块')
-  assert.ok(chunk.includes("value !== 'until-found'"), '其它 hidden 未继续跳过（会搜到真正隐藏的内容）')
-  assert.ok(chunk.includes('[aria-hidden="true"]'), '装饰性 aria-hidden 内容未跳过')
-  assert.ok(chunk.includes("new Event('beforematch'"), '未派发宿主监听的 beforematch')
-  assert.ok(chunk.includes('foldLayersOf'), '缺少折叠层收集')
-  assert.ok(chunk.includes('recoverMark'), '展开后未重新定位命中')
-  assert.ok(chunk.includes('find.expandFailed'), '展开失败没有提示')
-  assert.ok(chunk.includes('高亮切分失败，跳过该节点'), '单个节点切分失败未隔离（会拖垮整次搜索）')
-})
-check('查找结果列表与过滤', () => {
-  const chunk = read('client.find.js')
-  assert.ok(chunk.includes('LIST_LIMIT'), '缺少结果列表条数上限')
-  assert.ok(chunk.includes('CONTEXT_CHARS'), '缺少上下文截取长度')
-  assert.ok(chunk.includes('previousSibling'), '上下文未从切分前的兄弟节点取')
-  assert.ok(chunk.includes('data-comfort-find-item'), '缺少结果列表项标记')
-  assert.ok(chunk.includes('roleOf'), '缺少角色判定')
-  assert.ok(chunk.includes(`el.closest('[data-variant="think"]')`), '思维链未按思维链容器判定')
-  assert.ok(chunk.includes('data-chat-flow-kind'), '未区分消息流类型')
-  assert.ok(chunk.includes('ROLE_FILTERS'), '缺少角色过滤选项')
-  assert.ok(chunk.includes('wordBoundary'), '缺少全词匹配')
-  assert.ok(chunk.includes("caseSensitive ? 'g' : 'gi'"), '正则模式未跟随大小写开关')
-  assert.ok(chunk.includes("key === 'arrowdown'"), '缺少列表键盘导航')
-  assert.ok(chunk.includes('find.outsideList'), '激活项超出列表时没有提示')
-  assert.ok(chunk.includes('width: BAR_WIDTH'), '查找条宽度未固定（内容变化会让条宽与位置跳动）')
-  assert.ok(chunk.includes("boxSizing: 'border-box'"), '固定宽度未含内边距，会溢出计算')
-  assert.ok(chunk.includes('scrollbarGutter'), '结果列表未预留滚动条槽位，会出现横向抖动')
-  assert.ok(chunk.includes("gridTemplateColumns: '52px 64px"), '结果行前两列未定宽，摘要起点会跳')
-  assert.ok(/function close \(\) \{[\s\S]*?entries: \[\]/.test(chunk), '关闭查找未清空结果条目（重开时列表与计数会矛盾）')
-  assert.ok(/function close \(\) \{[\s\S]*?clearTimeout\(debounce\)/.test(chunk), '关闭查找未取消防抖（关闭后仍会插高亮）')
-  assert.ok(/function runSearch \([\s\S]*?diagnosedJump = false/.test(chunk), '重扫未重置跳转诊断')
-})
-check('查找 chunk 总是加载且 deps 收敛', () => {
-  const chunk = read('client.find.js')
-  assert.ok(!/if \(featureOn\('find'\) && typeof require\.async/.test(src), '查找 chunk 仍按开关加载（首次关闭时启用需刷新页面）')
-  assert.ok(src.includes("mod.mount(ctx, { t, featureOn, setting })"), '查找 chunk deps 未收敛')
-  assert.ok(!src.includes('mod.mount(ctx, { h, S, C, t, featureOn, setting })'), '查找 chunk 仍在传未使用的样式依赖')
-  assert.ok(chunk.includes('let featureOn = () => true'), 'chunk 缺少 featureOn 兜底')
-  assert.ok(chunk.includes("if (typeof deps.featureOn === 'function') featureOn = deps.featureOn"), 'chunk 未接收 featureOn')
+check('会话内查找已移除并归档', () => {
+  assert.equal(existsSync(join(ROOT, 'client.find.js')), false, 'client.find.js 应从插件移除')
+  const archiveDir = join(ROOT, '..', '_archive', 'dsh-comfort-find')
+  assert.ok(existsSync(join(archiveDir, 'client.find.js')), '归档目录缺少 client.find.js')
+  assert.ok(existsSync(join(archiveDir, 'README.md')), '归档目录缺少 README.md')
+  assert.equal(pkg.files.includes('client.find.js'), false, 'package.json files 仍包含 client.find.js')
+  assert.equal(pkg.keywords.includes('find-in-conversation'), false, 'keywords 仍包含 find-in-conversation')
+  assert.equal(src.includes('client.find.js'), false, '主客户端仍引用 client.find.js')
+  assert.equal(src.includes('feature.find.'), false, '主客户端字典仍残留 feature.find 文案')
+  for (const key of ['findEnabled', 'findList', 'findListLimit', 'findContextChars']) {
+    assert.equal(src.includes(key), false, `主客户端仍残留 ${key}`)
+  }
+  assert.equal(src.includes('查找功能加载失败'), false, '主客户端仍保留查找加载失败文案')
+  assert.equal(existsSync(join(ROOT, 'client.llm.js')), true)
+  const llm = read('client.llm.js')
+  assert.equal(llm.includes('feature.find.'), false, 'LLM chunk 字典仍残留 feature.find 文案')
 })
 check('客户端初始设置键集完整', () => {
   for (const key of [
-    'findList', 'findListLimit', 'findContextChars', 'rewindConfirm', 'rewindMaxFileMB',
+    'rewindConfirm', 'rewindMaxFileMB',
     'autoOrderWorkspaces', 'autoOrderTurnEndOnly', 'autoOrderPauseOnHover',
     'continueFilterMode', 'continueWhitelist', 'continueBlacklist',
   ]) {
@@ -921,7 +860,6 @@ check('置顶标记卸载后不再插回', () => {
   assert.ok(src.includes('if (pinObserver === null) return'), '微任务未检查 observer 是否已断开')
 })
 check('chunk 在 files 白名单里', () => {
-  assert.ok(pkg.files.includes('client.find.js'))
   assert.ok(pkg.files.includes('client.rewind.js'))
   assert.ok(pkg.files.includes('client.turn-changes.js'))
 })
@@ -996,11 +934,13 @@ check('卡片右键打开走 desktopFiles 且保留旧宿主回退', () => {
   assert.ok(src.includes('remote.desktopFiles'), '缺少 remote.desktopFiles 注入')
   assert.ok(src.includes('desktopFiles.open({ path })'), '缺少 desktopFiles.open 调用')
   assert.ok(src.includes('session.openWorkspacePath({ path })'), '缺少旧宿主回退通道')
-  assert.ok(src.includes("ctx.inject(['remote', 'remote.desktopFiles']"), '未做可选注入（旧宿主仍要能激活）')
+  assert.ok(src.includes("injectRemoteNamespace(ctx, 'desktopFiles'"), '未走 remote 双键注入辅助')
+  assert.ok(src.includes('remote:${name}') && src.includes('remote.${name}'), 'remote 双键注入未同时覆盖 0.3/0.4 键名')
+  assert.equal(src.includes("ctx.inject(['remote', 'remote.desktopFiles']"), false, '仍单独注入旧点号键')
 })
-check('主模块用 require.async 加载 chunk', () =>
-  assert.ok(src.includes("require.async('./client.find.js')")))
-check('chunk 加载失败有兜底', () => assert.ok(src.includes('查找功能加载失败')))
+check('主模块不再加载查找 chunk', () => {
+  assert.equal(src.includes("require.async('./client.find.js')"), false)
+})
 check('设置页提供数值滑条与预览', () => {
   assert.ok(src.includes('feature.rewindRestore.maxSize'), '缺少上限标签')
   assert.ok(src.includes('DEFAULT_MAX_FILE_MB'), '缺少默认上限常量')
@@ -1012,22 +952,10 @@ check('设置页提供数值滑条与预览', () => {
   assert.ok(src.includes('scheduleSave'), '滑条未防抖保存')
   assert.ok(src.includes('pendingSaves'), '滑条拖拽值未记录')
 })
-check('设置页暴露查找外观与撤回确认', () => {
-  assert.ok(src.includes("'findListLimit'"), '缺少列表条数设置')
-  assert.ok(src.includes("'findContextChars'"), '缺少上下文长度设置')
-  assert.ok(src.includes("featureToggle('findList'"), '缺少结果列表开关')
+check('设置页暴露撤回确认与配置读取器', () => {
   assert.ok(src.includes("featureToggle('rewindConfirm'"), '缺少撤回二次确认开关')
-  assert.ok(src.includes('DEFAULT_FIND_LIST_LIMIT'), '缺少条数默认值')
-  assert.ok(src.includes('DEFAULT_FIND_CONTEXT_CHARS'), '缺少上下文默认值')
   assert.ok(src.includes('function setting ('), '缺少配置读取器')
   assert.ok(src.includes('setting })'), '配置读取器未传给 chunk')
-})
-check('查找 chunk 读设置而不是快照', () => {
-  const chunk = read('client.find.js')
-  assert.ok(chunk.includes("readSetting('findListLimit'"), '列表条数未读设置')
-  assert.ok(chunk.includes("readSetting('findContextChars'"), '上下文长度未读设置')
-  assert.ok(chunk.includes("readSetting('findList'"), '结果列表开关未读设置')
-  assert.ok(chunk.includes('deps.setting'), 'mount 未接收配置读取器')
 })
 check('撤回二次确认受设置控制', () => {
   const chunk = read('client.rewind.js')
@@ -1036,11 +964,7 @@ check('撤回二次确认受设置控制', () => {
   assert.ok(chunk.includes('deps.setting'), 'mount 未接收配置读取器')
 })
 check('数值配置范围与设置页一致', () => {
-  assert.deepEqual(NUMBER_LIMITS.findListLimit, { min: 20, max: 500 })
-  assert.deepEqual(NUMBER_LIMITS.findContextChars, { min: 20, max: 200 })
   assert.deepEqual(NUMBER_LIMITS.continueMaxRetries, { min: 1, max: 100 })
-  assert.ok(src.includes('20, 500, DEFAULT_FIND_LIST_LIMIT'), '条数滑条范围与宿主不一致')
-  assert.ok(src.includes('20, 200, DEFAULT_FIND_CONTEXT_CHARS'), '上下文滑条范围与宿主不一致')
   assert.ok(src.includes('1, 100, 20'), '中断继续滑条范围与宿主不一致')
 })
 check('设置页提供中断继续卡片', () => {
@@ -1053,7 +977,7 @@ check('设置页提供中断继续卡片', () => {
   assert.ok(src.includes('continueMaxTokens'), '缺少截断续跑开关')
   assert.ok(src.includes('feature.continue.last'), '缺少最近一次续跑显示')
 })
-check('设置页首页模式：3 组 14 张功能卡与入口映射', () => {
+check('设置页首页模式：3 组 13 张功能卡与入口映射', () => {
   const groupsMatch = src.match(/const HOME_GROUPS = \[([\s\S]*?)\n    \]/)
   assert.ok(groupsMatch, '找不到 HOME_GROUPS')
   const groups = [...groupsMatch[1].matchAll(/\{\s*id: '(simple|llm|other)',\s*titleKey: '([^']+)',\s*cards: \[([\s\S]*?)\],\s*\}/g)]
@@ -1065,9 +989,9 @@ check('设置页首页模式：3 组 14 张功能卡与入口映射', () => {
     }))
   assert.deepEqual(groups.map((g) => g.id), ['simple', 'llm', 'other'], '首页分组应为简单功能 / 调用 LLM 的功能 / 其他功能')
   assert.deepEqual(groups.map((g) => g.titleKey), ['home.group.simple', 'home.group.llm', 'home.group.other'], '首页分组标题键顺序错误')
-  assert.deepEqual(groups.map((g) => g.cards.length), [5, 3, 6], '首页卡片数应为 5 / 3 / 6（共 14）')
+  assert.deepEqual(groups.map((g) => g.cards.length), [4, 3, 6], '首页卡片数应为 4 / 3 / 6（共 13）')
   const expected = [
-    ['simple', ['open-native', 'turn-changes', 'find', 'rewind', 'workspace-order']],
+    ['simple', ['open-native', 'turn-changes', 'rewind', 'workspace-order']],
     ['llm', ['suggest', 'optimize', 'surgery']],
     ['other', ['plan-mode', 'interrupt-continue', 'notify', 'title', 'conditional', 'doomLoop']],
   ]
@@ -1078,7 +1002,6 @@ check('设置页首页模式：3 组 14 张功能卡与入口映射', () => {
   const pageMap = {
     'open-native': 'simple',
     'turn-changes': 'simple',
-    find: 'simple',
     rewind: 'simple',
     'workspace-order': 'simple',
     suggest: 'llm',
@@ -1093,7 +1016,7 @@ check('设置页首页模式：3 组 14 张功能卡与入口映射', () => {
   }
   for (const [id, page] of Object.entries(pageMap)) assert.equal(byId[id].page, page, `${id} 卡片目标页错误`)
   for (const id of ['notify', 'title', 'conditional', 'doomLoop']) assert.equal(byId[id].source, 'module', `${id} 状态应取 modules`)
-  for (const id of ['open-native', 'turn-changes', 'find', 'rewind', 'workspace-order', 'suggest', 'optimize', 'surgery', 'plan-mode', 'interrupt-continue']) {
+  for (const id of ['open-native', 'turn-changes', 'rewind', 'workspace-order', 'suggest', 'optimize', 'surgery', 'plan-mode', 'interrupt-continue']) {
     assert.equal(byId[id].source, 'feature', `${id} 状态应取 features`)
   }
   assert.equal([byId.suggest.stateKey, byId.optimize.stateKey, byId.surgery.stateKey, byId['plan-mode'].stateKey].join(','), 'suggest,optimize,surgery,plan-auto-enter', 'LLM / 计划模式状态键错误')
@@ -1182,7 +1105,7 @@ check('设置页详情页保留 9 个面板且无标签栏残留', () => {
   for (let i = 1; i < positions.length; i++) assert.ok(positions[i] > positions[i - 1], `详情面板顺序错误：${ids[i]}`)
   const simpleSlice = src.slice(positions[0], positions[1])
   const planSlice = src.slice(positions[1], positions[2])
-  const simpleCards = ["featureCard('open-native'", "featureCard('turn-changes')", "featureCard('find'", "featureCard('rewind'", "featureCard('workspace-order'"]
+  const simpleCards = ["featureCard('open-native'", "featureCard('turn-changes')", "featureCard('rewind'", "featureCard('workspace-order'"]
   let lastCardAt = -1
   for (const card of simpleCards) {
     const at = simpleSlice.indexOf(card)
@@ -1272,7 +1195,7 @@ check('不自动在侧边栏打开计划开关接到守卫 chunk', () => {
   assert.ok(src.includes("require.async('./client.plan-sidebar.js')"), '主客户端未加载计划侧栏守卫')
 })
 check('客户端文件均可编译', () => {
-  for (const file of ['client.js', 'client.find.js', 'client.rewind.js', 'client.turn-changes.js', 'client.plan-sidebar.js']) {
+  for (const file of ['client.js', 'client.rewind.js', 'client.turn-changes.js', 'client.plan-sidebar.js']) {
     assert.doesNotThrow(() => new vm.Script(read(file), { filename: file }), `${file} 语法错误`)
   }
 })
