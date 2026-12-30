@@ -36,6 +36,7 @@ const {
   DEFAULTS,
   SURGERY_SOURCE_KIND,
   SURGERY_SUMMARY_HEADER,
+  SURGERY_RECALL_HINT,
   SURGERY_TOOLS,
   MAX_SURGERY_SUMMARY_CHARS,
   MAX_SURGERY_IMPACT_CHARS,
@@ -339,7 +340,9 @@ await check('活动压缩锁存在时拒绝；session/end-seed 之后视为陈�
 await check('apply 拒绝空 segments、空摘要、超长摘要与未变小的摘要', () => {
   const session = makeSession()
   const originalLength = session.snapshotEvents().length
-  assert.equal(applySurgery({ session, callId: 'c0', segments: [], settings }).reason, 'empty-segments')
+  const emptyResult = applySurgery({ session, callId: 'c0', segments: [], settings })
+  assert.equal(emptyResult.reason, 'empty-segments')
+  assert.equal('recallHint' in emptyResult, false, '失败返回不应带回查提示')
   assert.equal(applySurgery({
     session, callId: 'c1', segments: [{ start_seq: 6, end_seq: 8, summary: '  ' }], settings,
   }).reason, 'empty-summary')
@@ -420,6 +423,8 @@ await check('批量 apply 成功：按原顺序保留保护节点，逐段替换
   assert.equal(result.shadowedCount, 5)
   assert.ok(result.estimatedTokensFreed > 0)
   assert.equal(result.sourceKind, SURGERY_SOURCE_KIND)
+  assert.equal(result.recallHint, SURGERY_RECALL_HINT, 'apply 成功返回应带回查提示')
+  assert.ok(result.recallHint.includes('context_compact_search') && result.recallHint.includes('context_compact_original'), '回查提示应点名两个回查工具')
 
   assert.deepEqual(
     session._surface(),
@@ -456,6 +461,7 @@ await check('同一 callId 重试返回缓存且不重复写入；范围已遮�
   const repeat = applySurgery({ session, callId: 'same-call', segments, settings, recent })
   assert.equal(repeat.ok, true)
   assert.equal(repeat.duplicate, true)
+  assert.equal(repeat.recallHint, SURGERY_RECALL_HINT, '幂等重放同样带回查提示')
   assert.equal(repeat.segments[0].seq, first.segments[0].seq)
   assert.equal(session.snapshotEvents().length, 23)
   const other = applySurgery({ session, callId: 'other-call', segments, settings, recent })
@@ -874,6 +880,7 @@ await check('工具契约：六个工具、JSON Schema、output.render、双模�
   assert.equal(applied.ok, true, JSON.stringify(applied))
   assert.equal(applied.appendedCount, 2)
   assert.deepEqual(applied.segments[0].shadowedSeqs, [6, 7, 8])
+  assert.equal(applied.recallHint, SURGERY_RECALL_HINT, '工具级 apply 返回未带回查提示')
   assert.ok(isLossless(applied))
 
   const searchedReasoning = await userTools[4].execute({ query: '准备运行测试' }, exec)

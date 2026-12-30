@@ -19,6 +19,7 @@ import { randomUUID } from 'node:crypto'
 import {
   SURGERY_SOURCE_KIND,
   SURGERY_SUMMARY_HEADER,
+  SURGERY_RECALL_HINT,
   MAX_SURGERY_SUMMARY_CHARS,
   MAX_SURGERY_IMPACT_CHARS,
   MAX_SURGERY_SEGMENTS,
@@ -860,6 +861,7 @@ export function applySurgery ({
     segments: results,
     ...totals,
     sourceKind: SURGERY_SOURCE_KIND,
+    recallHint: SURGERY_RECALL_HINT,
   }
   if (recent) {
     if (cacheKey !== '') recent.set(cacheKey, result)

@@ -938,6 +938,26 @@ check('卡片右键打开走 desktopFiles 且保留旧宿主回退', () => {
   assert.ok(src.includes('remote:${name}') && src.includes('remote.${name}'), 'remote 双键注入未同时覆盖 0.3/0.4 键名')
   assert.equal(src.includes("ctx.inject(['remote', 'remote.desktopFiles']"), false, '仍单独注入旧点号键')
 })
+check('remote.session 走 0.3/0.4 双键注入并传给撤回 chunk', () => {
+  assert.ok(src.includes("injectRemoteNamespace(ctx, 'session'"), '主客户端未双键注入 remote session 命名空间')
+  assert.ok(src.includes("'dsh-comfort-remote-session'"), '缺少 session 注入 effect 名')
+  assert.ok(src.includes('remoteSession: () => sessionRemote'), '撤回 chunk 未收到 remoteSession 读取器')
+  assert.equal(src.includes('ctx.remote && ctx.remote.session'), false, '主客户端仍直接读未声明的 ctx.remote.session')
+  const rewind = read('client.rewind.js')
+  assert.ok(rewind.includes('deps.remoteSession'), '撤回 chunk 未接 remoteSession 读取器')
+  assert.ok(rewind.includes('getSessionRemote()'), '撤回 chunk 未使用 getSessionRemote')
+  assert.equal(rewind.includes('rootCtx.remote.session'), false, '撤回 chunk 仍直接读未声明的 remote.session')
+})
+check('remote 双键注入闩锁在依赖失效后复位', () => {
+  for (const file of ['client.js', 'client.llm.js']) {
+    const text = read(file)
+    const start = text.indexOf('function injectRemoteNamespace')
+    assert.ok(start > 0, `${file} 缺少 injectRemoteNamespace`)
+    const slice = text.slice(start, start + 900)
+    assert.ok(/return \(\) => \{\s*fired = false\s*if \(typeof dispose === 'function'\) dispose\(\)/.test(slice), `${file} 的注入闩锁清理时未复位`)
+    assert.equal(/disposers\.push/.test(slice), false, `${file} 仍在收集不可调用的 Fiber 作为 disposer`)
+  }
+})
 check('主模块不再加载查找 chunk', () => {
   assert.equal(src.includes("require.async('./client.find.js')"), false)
 })
@@ -977,42 +997,43 @@ check('设置页提供中断继续卡片', () => {
   assert.ok(src.includes('continueMaxTokens'), '缺少截断续跑开关')
   assert.ok(src.includes('feature.continue.last'), '缺少最近一次续跑显示')
 })
-check('设置页首页模式：3 组 13 张功能卡与入口映射', () => {
+check('设置页首页模式：4 组 13 张功能卡与入口映射（功能相近相邻、大模块在前）', () => {
   const groupsMatch = src.match(/const HOME_GROUPS = \[([\s\S]*?)\n    \]/)
   assert.ok(groupsMatch, '找不到 HOME_GROUPS')
-  const groups = [...groupsMatch[1].matchAll(/\{\s*id: '(simple|llm|other)',\s*titleKey: '([^']+)',\s*cards: \[([\s\S]*?)\],\s*\}/g)]
+  const groups = [...groupsMatch[1].matchAll(/\{\s*id: '(rules|context|turn|ui)',\s*titleKey: '([^']+)',\s*cards: \[([\s\S]*?)\],\s*\}/g)]
     .map((m) => ({
       id: m[1],
       titleKey: m[2],
       cards: [...m[3].matchAll(/id: '([^']+)', titleKey: '([^']+)', descKey: '([^']+)', page: '([^']+)', source: '([^']+)', stateKey: '([^']+)'/g)]
         .map((c) => ({ id: c[1], titleKey: c[2], descKey: c[3], page: c[4], source: c[5], stateKey: c[6] })),
     }))
-  assert.deepEqual(groups.map((g) => g.id), ['simple', 'llm', 'other'], '首页分组应为简单功能 / 调用 LLM 的功能 / 其他功能')
-  assert.deepEqual(groups.map((g) => g.titleKey), ['home.group.simple', 'home.group.llm', 'home.group.other'], '首页分组标题键顺序错误')
-  assert.deepEqual(groups.map((g) => g.cards.length), [4, 3, 6], '首页卡片数应为 4 / 3 / 6（共 13）')
+  assert.deepEqual(groups.map((g) => g.id), ['rules', 'context', 'turn', 'ui'], '首页分组应为规则与注入 / LLM 与上下文 / 对话与回合 / 界面与交互')
+  assert.deepEqual(groups.map((g) => g.titleKey), ['home.group.rules', 'home.group.context', 'home.group.turn', 'home.group.ui'], '首页分组标题键顺序错误')
+  assert.deepEqual(groups.map((g) => g.cards.length), [3, 3, 3, 4], '首页卡片数应为 3 / 3 / 3 / 4（共 13）')
   const expected = [
-    ['simple', ['open-native', 'turn-changes', 'rewind', 'workspace-order']],
-    ['llm', ['suggest', 'optimize', 'surgery']],
-    ['other', ['plan-mode', 'interrupt-continue', 'notify', 'title', 'conditional', 'doomLoop']],
+    ['rules', ['conditional', 'title', 'plan-mode']],
+    ['context', ['surgery', 'suggest', 'optimize']],
+    ['turn', ['rewind', 'doomLoop', 'interrupt-continue']],
+    ['ui', ['notify', 'turn-changes', 'workspace-order', 'open-native']],
   ]
   for (let i = 0; i < expected.length; i++) {
     assert.deepEqual(groups[i].cards.map((c) => c.id), expected[i][1], `${expected[i][0]} 组卡片缺漏或顺序错误`)
   }
   const byId = Object.fromEntries(groups.flatMap((g) => g.cards.map((c) => [c.id, c])))
   const pageMap = {
-    'open-native': 'simple',
-    'turn-changes': 'simple',
-    rewind: 'simple',
-    'workspace-order': 'simple',
+    conditional: 'conditional',
+    title: 'title',
+    'plan-mode': 'plan-mode',
+    surgery: 'surgery',
     suggest: 'llm',
     optimize: 'llm',
-    surgery: 'surgery',
-    'plan-mode': 'plan-mode',
+    rewind: 'rewind',
+    doomLoop: 'doomLoop',
     'interrupt-continue': 'interrupt-continue',
     notify: 'notify',
-    title: 'title',
-    conditional: 'conditional',
-    doomLoop: 'doomLoop',
+    'turn-changes': 'turn-changes',
+    'workspace-order': 'workspace-order',
+    'open-native': 'open-native',
   }
   for (const [id, page] of Object.entries(pageMap)) assert.equal(byId[id].page, page, `${id} 卡片目标页错误`)
   for (const id of ['notify', 'title', 'conditional', 'doomLoop']) assert.equal(byId[id].source, 'module', `${id} 状态应取 modules`)
@@ -1026,18 +1047,28 @@ check('设置页首页模式：3 组 13 张功能卡与入口映射', () => {
       assert.ok((src.match(pattern) || []).length >= 2, `主语字典缺少中英文案 ${key}`)
     }
   }
-  for (const key of ['home.nav', 'home.group.simple', 'home.group.llm', 'home.group.other', 'home.back', 'home.enter', 'home.open', 'home.statusOn', 'home.statusOff', 'home.count']) {
+  for (const key of ['home.nav', 'home.group.rules', 'home.group.context', 'home.group.turn', 'home.group.ui', 'home.back', 'home.enter', 'home.open', 'home.statusOn', 'home.statusOff', 'home.count']) {
     const pattern = new RegExp(`'${key.replace(/\./g, '\\.')}':`, 'g')
     assert.ok((src.match(pattern) || []).length >= 2, `主页字典缺少中英文案 ${key}`)
   }
-  assert.ok(src.includes("'home.group.llm': '调用 LLM 的功能'") && src.includes("'home.group.llm': 'Features that call an LLM'"), 'LLM 分组标题缺中英文案')
+  for (const [key, zh, en] of [
+    ['home.group.rules', '规则与注入', 'Rules & injection'],
+    ['home.group.context', 'LLM 与上下文', 'LLM & context'],
+    ['home.group.turn', '对话与回合', 'Conversation & turns'],
+    ['home.group.ui', '界面与交互', 'Interface & interaction'],
+  ]) {
+    assert.ok(src.includes(`'${key}': '${zh}'`) && src.includes(`'${key}': '${en}'`), `分组标题缺中英文案 ${key}`)
+  }
+  for (const old of ["'home.group.simple'", "'home.group.llm'", "'home.group.other'", "'tab.simple'"]) {
+    assert.equal(src.includes(old), false, `旧分组 / 旧聚合页键残留 ${old}`)
+  }
   assert.ok(src.includes("id: 'suggest', titleKey: 'home.card.suggest.title'") && src.includes("id: 'optimize', titleKey: 'home.card.optimize.title'"), 'LLM 卡片标题键错误')
   const cardStart = src.indexOf('const homeCard =')
   const cardEnd = src.indexOf('const groupCount =')
   assert.ok(cardStart > 0 && cardEnd > cardStart, '找不到 homeCard 渲染函数')
   const cardSlice = src.slice(cardStart, cardEnd)
   assert.ok(cardSlice.includes("h('button', {") && cardSlice.includes("type: 'button'"), '首页卡片应为原生 button')
-  assert.ok(cardSlice.includes("'data-comfort-home-card'") && cardSlice.includes("onClick: () => setView(card.page)"), '首页卡片缺入口标记或点击切换')
+  assert.ok(cardSlice.includes("'data-comfort-home-card'") && cardSlice.includes('onClick: () => openCard(card)'), '首页卡片缺入口标记或点击切换')
   assert.equal(cardSlice.includes('Toggle'), false, '首页卡片不应包含开关')
   assert.ok(src.includes("gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))'"), '首页网格应为两列自适应布局')
   assert.ok(src.includes("gridTemplateRows: 'auto 1fr auto'") && !src.includes("alignContent: 'start'"), '首页卡片应把底部操作栏固定到底部')
@@ -1061,32 +1092,54 @@ check('设置页首页模式：3 组 13 张功能卡与入口映射', () => {
   assert.ok(shellSlice.includes('hidden: !active') && shellSlice.includes('children,'), 'DetailShell 应常驻面板并用 hidden 切换')
   const detailUse = src.slice(settingsStart)
   const shellUseAt = detailUse.indexOf('h(DetailShell, {')
-  const simpleAt = detailUse.indexOf("pagePanel('simple'")
   const conditionalAt = detailUse.indexOf("pagePanel('conditional'")
-  const doomLoopAt = detailUse.indexOf("pagePanel('doomLoop'")
-  assert.ok(shellUseAt > 0 && simpleAt > shellUseAt && conditionalAt > simpleAt && doomLoopAt > conditionalAt, '详情面板未包进共用 DetailShell')
+  const openNativeAt = detailUse.indexOf("pagePanel('open-native'")
+  assert.ok(shellUseAt > 0 && conditionalAt > shellUseAt && openNativeAt > conditionalAt, '详情面板未包进共用 DetailShell')
   assert.ok(detailUse.includes('notice: noticeNode') && detailUse.includes("view === 'home' ? noticeNode : null"), '页面级保存提示未接入详情壳或首页')
   assert.ok(src.includes('ensureExtraPanel(view)'), '懒加载未改为按 view 触发')
 })
-check('设置页详情页保留 9 个面板且无标签栏残留', () => {
+check('从详情页返回首页：恢复滚动位置并闪烁来路卡片 2 秒', () => {
+  assert.ok(src.includes('function captureScrollState'), '缺少滚动容器捕获辅助')
+  assert.ok(src.includes("overflowY === 'auto'") && src.includes('scrollHeight > el.clientHeight'), '滚动容器判定未按可滚动祖先查找')
+  assert.ok(src.includes("id: 'dsh-comfort-panel-home',\n        ref: homeRef") || src.includes('ref: homeRef'), '首页面板未挂 homeRef')
+  assert.ok(src.includes('savedHomeScroll.current = captureScrollState(homeRef.current)'), '点开卡片前未记录首页滚动位置')
+  assert.ok(src.includes('if (saved.el) saved.el.scrollTop = saved.top'), '返回首页未恢复滚动位置')
+  assert.ok(src.includes('onBack: backToHome'), '返回首页按钮未走 backToHome')
+  assert.equal(src.includes('onClick: () => setView(card.page)'), false, '点击卡片仍在直接 setView（不会记录滚动与卡片 id）')
+  assert.ok(src.includes("'data-comfort-card-flash': flashing ? 'true' : undefined"), '卡片缺少闪烁标记属性')
+  assert.ok(src.includes("animation: 'dsh-comfort-card-flash 2s ease-out'"), '卡片缺少 2 秒闪烁动画')
+  assert.ok(src.includes('@keyframes dsh-comfort-card-flash'), '缺少闪烁 keyframes')
+  assert.ok(src.includes('--dsw-alias-accent, #4f7cff'), '闪烁动画未用主题 accent token')
+  assert.ok(src.includes("const CARD_FLASH_STYLE_ID = 'dsh-comfort-card-flash-style'") && src.includes('ensureCardFlashStyle()'), '闪烁样式未一次性注入')
+  assert.ok(src.includes('flashCardTimer.current = window.setTimeout(') && src.includes('}, 2000)'), '闪烁未按 2000ms 退出')
+  assert.ok(src.includes('if (flashCardTimer.current) clearTimeout(flashCardTimer.current)'), '卸载未清理闪烁定时器')
+  assert.ok(src.includes('REDUCED_MOTION') && src.includes("border: '1px solid ' + C.accent"), '减少动态效果时缺静态描边降级')
+})
+check('设置页详情页 12 个面板（simple 拆为 4 个单卡页）且无标签栏残留', () => {
   const pagesMatch = src.match(/const SETTINGS_PAGES = \[([\s\S]*?)\n    \]/)
   assert.ok(pagesMatch, '找不到 SETTINGS_PAGES')
   const pages = [...pagesMatch[1].matchAll(/\['([^']+)',\s*'([^']+)'\]/g)].map((m) => [m[1], m[2]])
   assert.deepEqual(pages, [
-    ['simple', 'tab.simple'],
+    ['conditional', 'tab.conditional'],
+    ['title', 'tab.title'],
     ['plan-mode', 'tab.plan'],
-    ['interrupt-continue', 'tab.continue'],
     ['surgery', 'tab.surgery'],
     ['llm', 'tab.llm'],
-    ['notify', 'tab.notify'],
-    ['title', 'tab.title'],
-    ['conditional', 'tab.conditional'],
+    ['rewind', 'feature.rewind.title'],
     ['doomLoop', 'tab.doomLoop'],
-  ], 'SETTINGS_PAGES 应为九详情页且顺序固定')
-  for (const key of ['tab.simple', 'tab.plan', 'tab.continue', 'tab.surgery', 'tab.llm', 'tab.notify', 'tab.title', 'tab.conditional', 'tab.doomLoop']) {
+    ['interrupt-continue', 'tab.continue'],
+    ['notify', 'tab.notify'],
+    ['turn-changes', 'feature.turnChanges.title'],
+    ['workspace-order', 'feature.workspaceOrder.title'],
+    ['open-native', 'feature.openNative.title'],
+  ], 'SETTINGS_PAGES 应为十二详情页且顺序固定（与首页四组一致）')
+  for (const key of ['tab.plan', 'tab.continue', 'tab.surgery', 'tab.llm', 'tab.notify', 'tab.title', 'tab.conditional', 'tab.doomLoop']) {
     assert.ok(src.includes(`'${key}'`), `缺少详情页标题文案 ${key}`)
   }
-  for (const old of ["'tab.find'", "'tab.rewind'", "'tab.workspace'"]) {
+  for (const key of ['feature.rewind.title', 'feature.turnChanges.title', 'feature.workspaceOrder.title', 'feature.openNative.title']) {
+    assert.ok(src.includes(`'${key}'`), `详情页标题应复用卡片标题键 ${key}`)
+  }
+  for (const old of ["'tab.find'", "'tab.rewind'", "'tab.workspace'", "'tab.simple'"]) {
     assert.equal(src.includes(old), false, `旧标签文案残留 ${old}`)
   }
   assert.ok(src.includes("'tab.surgery': '上下文自压缩'"), '上下文自压缩文案缺失')
@@ -1097,26 +1150,25 @@ check('设置页详情页保留 9 个面板且无标签栏残留', () => {
   for (const old of ["'planMode.cardTitle': '计划模式'", "'tab.llm': 'LLM 体验优化'", "'tab.llmLoading': '正在加载 LLM 体验优化…'", "'tab.surgeryLoading': '正在加载上下文自压缩…'"]) {
     assert.equal(src.includes(old), false, `旧标签/加载文案残留 ${old}`)
   }
-  assert.equal((src.match(/pagePanel\('/g) || []).length, 9, 'pagePanel 数量应为 9')
+  assert.equal((src.match(/pagePanel\('/g) || []).length, 12, 'pagePanel 数量应为 12')
   const panelStart = (id) => src.indexOf(`pagePanel('${id}'`)
-  const ids = ['simple', 'plan-mode', 'interrupt-continue', 'surgery', 'llm', 'notify', 'title', 'conditional', 'doomLoop']
+  const ids = ['conditional', 'title', 'plan-mode', 'surgery', 'llm', 'rewind', 'doomLoop', 'interrupt-continue', 'notify', 'turn-changes', 'workspace-order', 'open-native']
   const positions = ids.map(panelStart)
   for (let i = 0; i < ids.length; i++) assert.ok(positions[i] > 0, `缺少详情面板 ${ids[i]}`)
   for (let i = 1; i < positions.length; i++) assert.ok(positions[i] > positions[i - 1], `详情面板顺序错误：${ids[i]}`)
-  const simpleSlice = src.slice(positions[0], positions[1])
-  const planSlice = src.slice(positions[1], positions[2])
-  const simpleCards = ["featureCard('open-native'", "featureCard('turn-changes')", "featureCard('rewind'", "featureCard('workspace-order'"]
-  let lastCardAt = -1
-  for (const card of simpleCards) {
-    const at = simpleSlice.indexOf(card)
-    assert.ok(at > lastCardAt, `简单功能详情缺卡片或顺序错误：${card}`)
-    lastCardAt = at
-  }
-  assert.equal(simpleSlice.includes('planMode.cardTitle'), false, '计划模式卡不应留在简单功能详情内')
+  const sliceOf = (i) => src.slice(positions[i], positions[i + 1] ?? src.length)
+  const planSlice = sliceOf(2)
   assert.ok(planSlice.includes("title: t('planMode.cardTitle')"), '计划模式详情缺计划模式卡')
   assert.ok(planSlice.includes("featureToggle('planAutoEnterEnabled'") && planSlice.includes("featureToggle('planSuppressSidebarOpen'"), '计划模式详情缺两个开关')
   assert.ok(planSlice.includes("'data-comfort-plan-prompt'") && planSlice.includes('maxLength: planPromptMax'), '计划模式详情缺提示词文本框')
   assert.ok(planSlice.includes('planMode.promptReset') && src.includes('planPrompt: j.planPrompt'), '客户端未同步提示词摘要或恢复默认')
+  assert.ok(sliceOf(5).includes("featureCard('rewind'") && sliceOf(5).includes("featureToggle('rewindConfirm'") && sliceOf(5).includes("featureToggle('rewindRestoreFiles'") && sliceOf(5).includes("'rewindMaxFileMB'"), '会话撤回单卡页缺卡片或子项')
+  assert.ok(sliceOf(9).includes("featureCard('turn-changes')"), '历史轮改动文件单卡页缺卡片')
+  assert.ok(sliceOf(10).includes("featureCard('workspace-order'") && sliceOf(10).includes("'autoOrderPauseOnHover'") && sliceOf(10).includes("'autoOrderTurnEndOnly'"), '工作区自动排序单卡页缺卡片或子项')
+  assert.ok(sliceOf(11).includes("featureCard('open-native'") && sliceOf(11).includes('KEYCAP_ROW') && sliceOf(11).includes('feature.openNative.titleShort'), '右键打开原文件单卡页缺卡片或键帽标题')
+  for (const i of [5, 9, 10, 11]) {
+    assert.equal(sliceOf(i).includes("title: t('planMode.cardTitle')"), false, '计划模式卡不应留在其它详情页')
+  }
   for (const oldPanel of ["tabPanel('find'", "tabPanel('rewind'", "tabPanel('workspace-order'"]) {
     assert.equal(src.includes(oldPanel), false, `旧标签面板残留 ${oldPanel}`)
   }

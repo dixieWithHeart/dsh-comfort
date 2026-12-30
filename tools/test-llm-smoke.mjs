@@ -147,7 +147,10 @@ await check('设置白名单、枚举与 fail-loud 校验（合并 schema）', (
 await check('LLM 客户端 chunk：单设置页标签分区 + 优化卡片内含模型配置', () => {
   const mainSrc = fs.readFileSync(join(ROOT, 'client.js'), 'utf8')
   assert.ok(mainSrc.includes("require.async('./client.llm.js')"), '主客户端未加载 LLM chunk')
-  assert.ok(mainSrc.includes("'tab.simple'") && mainSrc.includes("'tab.surgery'") && mainSrc.includes("'tab.llm'"), '主客户端缺内部标签文案')
+  assert.ok(mainSrc.includes("'tab.surgery'") && mainSrc.includes("'tab.llm'"), '主客户端缺内部标签文案')
+  for (const key of ['feature.rewind.title', 'feature.turnChanges.title', 'feature.workspaceOrder.title', 'feature.openNative.title']) {
+    assert.ok(mainSrc.includes(`'${key}'`), `主客户端缺拆分详情页标题键 ${key}`)
+  }
   assert.ok(!mainSrc.includes('h(TabBar,') && mainSrc.includes("pagePanel('llm'") && mainSrc.includes("pagePanel('surgery'"), '主客户端缺 LLM / 自压缩详情面板或仍残留标签栏')
   assert.ok(mainSrc.includes("h(llmPanel.Component, { view: 'surgery' })") && mainSrc.includes("h(llmPanel.Component, { view: 'llm' })"), '主客户端未按视图拆分 LLM 面板')
   assert.equal(mainSrc.includes("tab === 'llm' ?"), false, 'LLM 面板仍按条件渲染，未常驻')

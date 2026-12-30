@@ -91,7 +91,7 @@
     - `impact`：删减影响确认（为何可移除、对后续工作的影响、需要时如何找回原文），会写入摘要的“删减确认”行。
 - 工具调用自动使用宿主 `exec.callId` 幂等；跨会话目标忙碌时返回 `target-busy`。
 - `context_compact_read` 的 `fullyRead` 进度按“读取方 + 目标会话 + 分段范围”记录在 Host 内存，仅作提示，不影响 apply（重启/换调用方均可直接 apply）。
-- 返回成功：`{ ok: true, sessionId, external, appendedCount, segments: [{ ok, seq, startSeq, endSeq, turnStart, turnEnd, shadowedSeqs, shadowedCount, estimatedTokensBefore, estimatedTokensAfter, estimatedTokensFreed, summaryChars, impact, sourceKind }], shadowedCount, estimatedTokensBefore, estimatedTokensAfter, estimatedTokensFreed, summaryChars, sourceKind }`；重复 `callId` 时带 `duplicate: true`。
+- 返回成功：`{ ok: true, sessionId, external, appendedCount, segments: [{ ok, seq, startSeq, endSeq, turnStart, turnEnd, shadowedSeqs, shadowedCount, estimatedTokensBefore, estimatedTokensAfter, estimatedTokensFreed, summaryChars, impact, sourceKind }], shadowedCount, estimatedTokensBefore, estimatedTokensAfter, estimatedTokensFreed, summaryChars, sourceKind, recallHint }`；重复 `callId` 时带 `duplicate: true`。成功返回的 `recallHint` 固定提醒“原文未丢失：可用 context_compact_search 检索被压缩原文、用 context_compact_original 按原范围回读”，让刚压完的 Agent 重新注意到这两个回查工具（失败返回不带）。
 - 返回失败：`{ ok: false, reason, error, ... }`；`append-failed` 带 `applied` 列表。
 - 写入的摘要消息头固定为：
   ```

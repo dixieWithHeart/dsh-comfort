@@ -1,4 +1,4 @@
-/* global MutationObserver */
+/* global MutationObserver, getComputedStyle */
 // dsh-comfort — 浏览器半 / browser half
 //
 // 两件事：
@@ -53,6 +53,14 @@ window.__ModuleLoader__.load({
     let desktopFiles = null
 
     /**
+     * `remote.session`（0.4 为 `remote:session`）命名空间：撤回后的图片附件回填用（停用的重问同读）。
+     * 主插件的静态 inject 不能同时写 0.3 / 0.4 两个键名（另一版本永远等不到，插件会卡在未激活），
+     * 所以与 desktopFiles 一样走 `injectRemoteNamespace` 双键注入；未声明该依赖时，
+     * Cordis 里访问 `ctx.remote.session` 会直接抛 “cannot get property … without inject”。
+     */
+    let sessionRemote = null
+
+    /**
      * 客户端功能注册表（与 src/constants.js 的 FEATURES 保持 id 集合一致；
      * 漂移由 tools/smoke-test.mjs 断言）。
      */
@@ -101,53 +109,67 @@ window.__ModuleLoader__.load({
       },
     ]
 
-    /** 设置页 9 个详情页（顺序固定）：详情页标题与冒烟测试均以此为准。 */
+    /**
+     * 设置页 12 个详情页（顺序固定，与首页四组顺序一致）：详情页标题与冒烟测试均以此为准。
+     * 原“简单功能”聚合页拆成 4 个单卡页（rewind / turn-changes / workspace-order / open-native），
+     * 标题直接复用卡片标题键，不新增文案键。
+     */
     const SETTINGS_PAGES = [
-      ['simple', 'tab.simple'],
+      ['conditional', 'tab.conditional'],
+      ['title', 'tab.title'],
       ['plan-mode', 'tab.plan'],
-      ['interrupt-continue', 'tab.continue'],
       ['surgery', 'tab.surgery'],
       ['llm', 'tab.llm'],
-      ['notify', 'tab.notify'],
-      ['title', 'tab.title'],
-      ['conditional', 'tab.conditional'],
+      ['rewind', 'feature.rewind.title'],
       ['doomLoop', 'tab.doomLoop'],
+      ['interrupt-continue', 'tab.continue'],
+      ['notify', 'tab.notify'],
+      ['turn-changes', 'feature.turnChanges.title'],
+      ['workspace-order', 'feature.workspaceOrder.title'],
+      ['open-native', 'feature.openNative.title'],
     ]
 
     /**
-     * 首页功能卡片分组（13 张卡）：简单功能 4 张、调用 LLM 的功能 3 张、其他功能 6 张。
+     * 首页功能卡片分组（13 张卡，四组 3/3/3/4）：按功能相近 / 联动归组（规则与注入 / LLM 与上下文 /
+     * 对话与回合 / 界面与交互）；组内与组间均按模块体量从大到小（口径见审美决策记录 §18）。
      * page 指向 SETTINGS_PAGES 的详情页 id；source 指定状态取自 /state 的 features 还是 modules。
      */
     const HOME_GROUPS = [
       {
-        id: 'simple',
-        titleKey: 'home.group.simple',
+        id: 'rules',
+        titleKey: 'home.group.rules',
         cards: [
-          { id: 'open-native', titleKey: 'feature.openNative.title', descKey: 'home.card.openNative.desc', page: 'simple', source: 'feature', stateKey: 'open-native' },
-          { id: 'turn-changes', titleKey: 'feature.turnChanges.title', descKey: 'home.card.turnChanges.desc', page: 'simple', source: 'feature', stateKey: 'turn-changes' },
-          { id: 'rewind', titleKey: 'feature.rewind.title', descKey: 'home.card.rewind.desc', page: 'simple', source: 'feature', stateKey: 'rewind' },
-          { id: 'workspace-order', titleKey: 'feature.workspaceOrder.title', descKey: 'home.card.workspaceOrder.desc', page: 'simple', source: 'feature', stateKey: 'workspace-order' },
+          { id: 'conditional', titleKey: 'tab.conditional', descKey: 'home.card.conditional.desc', page: 'conditional', source: 'module', stateKey: 'conditional' },
+          { id: 'title', titleKey: 'tab.title', descKey: 'home.card.title.desc', page: 'title', source: 'module', stateKey: 'title' },
+          { id: 'plan-mode', titleKey: 'planMode.cardTitle', descKey: 'home.card.planMode.desc', page: 'plan-mode', source: 'feature', stateKey: 'plan-auto-enter' },
         ],
       },
       {
-        id: 'llm',
-        titleKey: 'home.group.llm',
+        id: 'context',
+        titleKey: 'home.group.context',
         cards: [
+          { id: 'surgery', titleKey: 'tab.surgery', descKey: 'home.card.surgery.desc', page: 'surgery', source: 'feature', stateKey: 'surgery' },
           { id: 'suggest', titleKey: 'home.card.suggest.title', descKey: 'home.card.suggest.desc', page: 'llm', source: 'feature', stateKey: 'suggest' },
           { id: 'optimize', titleKey: 'home.card.optimize.title', descKey: 'home.card.optimize.desc', page: 'llm', source: 'feature', stateKey: 'optimize' },
-          { id: 'surgery', titleKey: 'tab.surgery', descKey: 'home.card.surgery.desc', page: 'surgery', source: 'feature', stateKey: 'surgery' },
         ],
       },
       {
-        id: 'other',
-        titleKey: 'home.group.other',
+        id: 'turn',
+        titleKey: 'home.group.turn',
         cards: [
-          { id: 'plan-mode', titleKey: 'planMode.cardTitle', descKey: 'home.card.planMode.desc', page: 'plan-mode', source: 'feature', stateKey: 'plan-auto-enter' },
-          { id: 'interrupt-continue', titleKey: 'feature.continue.title', descKey: 'home.card.continue.desc', page: 'interrupt-continue', source: 'feature', stateKey: 'interrupt-continue' },
-          { id: 'notify', titleKey: 'tab.notify', descKey: 'home.card.notify.desc', page: 'notify', source: 'module', stateKey: 'notify' },
-          { id: 'title', titleKey: 'tab.title', descKey: 'home.card.title.desc', page: 'title', source: 'module', stateKey: 'title' },
-          { id: 'conditional', titleKey: 'tab.conditional', descKey: 'home.card.conditional.desc', page: 'conditional', source: 'module', stateKey: 'conditional' },
+          { id: 'rewind', titleKey: 'feature.rewind.title', descKey: 'home.card.rewind.desc', page: 'rewind', source: 'feature', stateKey: 'rewind' },
           { id: 'doomLoop', titleKey: 'tab.doomLoop', descKey: 'home.card.doomLoop.desc', page: 'doomLoop', source: 'module', stateKey: 'doomLoop' },
+          { id: 'interrupt-continue', titleKey: 'feature.continue.title', descKey: 'home.card.continue.desc', page: 'interrupt-continue', source: 'feature', stateKey: 'interrupt-continue' },
+        ],
+      },
+      {
+        id: 'ui',
+        titleKey: 'home.group.ui',
+        cards: [
+          { id: 'notify', titleKey: 'tab.notify', descKey: 'home.card.notify.desc', page: 'notify', source: 'module', stateKey: 'notify' },
+          { id: 'turn-changes', titleKey: 'feature.turnChanges.title', descKey: 'home.card.turnChanges.desc', page: 'turn-changes', source: 'feature', stateKey: 'turn-changes' },
+          { id: 'workspace-order', titleKey: 'feature.workspaceOrder.title', descKey: 'home.card.workspaceOrder.desc', page: 'workspace-order', source: 'feature', stateKey: 'workspace-order' },
+          { id: 'open-native', titleKey: 'feature.openNative.title', descKey: 'home.card.openNative.desc', page: 'open-native', source: 'feature', stateKey: 'open-native' },
         ],
       },
     ]
@@ -265,9 +287,10 @@ window.__ModuleLoader__.load({
         savedFeatureOn: '已开启',
         savedFeatureOff: '已关闭',
         'home.nav': '全部功能',
-        'home.group.simple': '简单功能',
-        'home.group.llm': '调用 LLM 的功能',
-        'home.group.other': '其他功能',
+        'home.group.rules': '规则与注入',
+        'home.group.context': 'LLM 与上下文',
+        'home.group.turn': '对话与回合',
+        'home.group.ui': '界面与交互',
         'home.back': '返回首页',
         'home.enter': '进入',
         'home.open': '打开 {title}',
@@ -289,7 +312,6 @@ window.__ModuleLoader__.load({
         'home.card.title.desc': '会话标题规则、来源显示与 Agent 命名指引。',
         'home.card.conditional.desc': '满足条件时按需注入一段约定，条件不变时不重复。',
         'home.card.doomLoop.desc': '检测推理中的重复循环，命中时提醒、截断或响铃。',
-        'tab.simple': '简单功能',
         'tab.plan': '计划模式',
         'tab.continue': '中断继续',
         'tab.surgery': '上下文自压缩',
@@ -423,9 +445,10 @@ window.__ModuleLoader__.load({
         savedFeatureOn: 'On',
         savedFeatureOff: 'Off',
         'home.nav': 'All features',
-        'home.group.simple': 'Simple',
-        'home.group.llm': 'Features that call an LLM',
-        'home.group.other': 'Other features',
+        'home.group.rules': 'Rules & injection',
+        'home.group.context': 'LLM & context',
+        'home.group.turn': 'Conversation & turns',
+        'home.group.ui': 'Interface & interaction',
         'home.back': 'Back to home',
         'home.enter': 'Open',
         'home.open': 'Open {title}',
@@ -447,7 +470,6 @@ window.__ModuleLoader__.load({
         'home.card.title.desc': 'Session title rules, origin display, and agent naming guidance.',
         'home.card.conditional.desc': 'Injects a block when conditions match; unchanged text is not re-injected.',
         'home.card.doomLoop.desc': 'Detects repetitive reasoning loops and nudges, cuts, or chimes on a hit.',
-        'tab.simple': 'Simple',
         'tab.plan': 'Plan mode',
         'tab.continue': 'Auto-continue',
         'tab.surgery': 'Context compaction',
@@ -841,7 +863,7 @@ window.__ModuleLoader__.load({
       return snap
     }
 
-    /** LLM 体验优化面板 chunk 的加载状态：单设置页里作为“LLM 体验优化”标签的内容。 */
+    /** LLM 体验优化面板 chunk 的加载状态：单设置页里作为“LLM 辅助”详情页的内容。 */
     let llmPanelComponent = null
     let llmPanelError = null
     const llmPanelListeners = new Set()
@@ -862,7 +884,7 @@ window.__ModuleLoader__.load({
       return snap
     }
 
-    // ── 并入原独立插件的设置面板（提示音 / 会话标题 / 条件规则 / 推理死循环防护）：按标签首次激活时懒加载 chunk ──
+    // ── 并入原独立插件的设置面板（提示音 / 会话标题 / 条件规则 / 推理死循环防护）：按详情页首次激活时懒加载 chunk ──
     const EXTRA_PANEL_DEFS = {
       notify: { chunk: './client.notify.js' },
       title: { chunk: './client.title.js' },
@@ -1320,7 +1342,7 @@ window.__ModuleLoader__.load({
       )
     }
 
-    /** 详情页返回栏：返回箭头按钮 + 当前页标题；九个详情页共用这一份，模块内部不各自实现返回入口。 */
+    /** 详情页返回栏：返回箭头按钮 + 当前页标题；十二个详情页共用这一份，模块内部不各自实现返回入口。 */
     function DetailNav ({ title, onBack }) {
       return h('div', { style: S.detailNav, 'data-comfort-detail-nav': '' },
         h('button', {
@@ -1352,10 +1374,61 @@ window.__ModuleLoader__.load({
       )
     }
 
+    /**
+     * 首页滚动位置：宿主设置页的滚动容器随机型 / 版本而异（祖先中某个 overflow 面板，或文档滚动元素），
+     * 不能按类名写死。沿祖先链找第一个“正在滚动”的纵向容器；没有就取可滚动的那个，再不行取文档滚动元素。
+     * @returns {{ el: Element, top: number } | null}
+     */
+    function captureScrollState (node) {
+      if (typeof document === 'undefined') return null
+      let el = node ? node.parentElement : null
+      let scrollable = null
+      while (el) {
+        let overflowY = ''
+        try {
+          overflowY = typeof getComputedStyle === 'function' ? getComputedStyle(el).overflowY : ''
+        } catch { /* 取不到样式就跳过这一层 */ }
+        const canScroll = (overflowY === 'auto' || overflowY === 'scroll' || overflowY === 'overlay') &&
+          el.scrollHeight > el.clientHeight
+        if (canScroll) {
+          if (el.scrollTop > 0) return { el, top: el.scrollTop }
+          if (scrollable === null) scrollable = el
+        }
+        el = el.parentElement
+      }
+      const doc = document.scrollingElement || document.documentElement || null
+      if (doc && doc.scrollTop > 0) return { el: doc, top: doc.scrollTop }
+      if (scrollable !== null) return { el: scrollable, top: 0 }
+      return doc ? { el: doc, top: 0 } : null
+    }
+
+    /** 从详情页返回首页时，刚点过的卡片边框闪烁 2 秒（keyframes 一次性注入，插件卸载时移除）。 */
+    const CARD_FLASH_STYLE_ID = 'dsh-comfort-card-flash-style'
+    function ensureCardFlashStyle () {
+      if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return
+      if (typeof document.head === 'undefined' || typeof document.createElement !== 'function') return
+      if (document.getElementById(CARD_FLASH_STYLE_ID) !== null) return
+      const style = document.createElement('style')
+      style.id = CARD_FLASH_STYLE_ID
+      style.textContent = [
+        '@keyframes dsh-comfort-card-flash {',
+        '  0%, 20%, 40%, 60%, 80%, 100% { border-color: var(--dsw-alias-border-subtle, rgba(130,130,140,0.28)); box-shadow: 0 0 0 0 transparent; }',
+        '  10%, 30%, 50%, 70%, 90% { border-color: var(--dsw-alias-accent, #4f7cff); box-shadow: 0 0 0 2px var(--dsw-alias-accent, #4f7cff); }',
+        '}',
+      ].join('\n')
+      document.head.appendChild(style)
+    }
+
     function SettingsCard () {
       const s = useStore()
       const [view, setView] = useState('home')
       const viewTopRef = useRef(null)
+      /** 首页卡片菜单的滚动位置 / 刚点过的卡片：从详情页返回时恢复滚动并闪烁它的边框。 */
+      const homeRef = useRef(null)
+      const savedHomeScroll = useRef(null)
+      const lastCardRef = useRef(null)
+      const [flashCard, setFlashCard] = useState(null)
+      const flashCardTimer = useRef(null)
       const llmPanel = useLlmPanel()
       const notifyPanel = useExtraPanel('notify')
       const titlePanel = useExtraPanel('title')
@@ -1364,7 +1437,14 @@ window.__ModuleLoader__.load({
       useEffect(() => {
         if (Object.prototype.hasOwnProperty.call(EXTRA_PANEL_DEFS, view)) ensureExtraPanel(view)
       }, [view])
+      // 视图切换：进详情页滚到顶部；从详情页回首页恢复离开前的滚动位置（不滚回顶部）。
       useEffect(() => {
+        if (view === 'home' && savedHomeScroll.current !== null) {
+          const saved = savedHomeScroll.current
+          savedHomeScroll.current = null
+          if (saved.el) saved.el.scrollTop = saved.top
+          return
+        }
         const node = viewTopRef.current
         if (node && typeof node.scrollIntoView === 'function') node.scrollIntoView({ block: 'start' })
       }, [view])
@@ -1440,6 +1520,7 @@ window.__ModuleLoader__.load({
       // 卸载时清掉两个定时器；拖拽中还没落盘的值立即保存，避免切页丢失
       useEffect(() => () => {
         if (flashTimer.current) clearTimeout(flashTimer.current)
+        if (flashCardTimer.current) clearTimeout(flashCardTimer.current)
         if (saveTimer.current) {
           clearTimeout(saveTimer.current)
           saveTimer.current = null
@@ -1604,16 +1685,49 @@ window.__ModuleLoader__.load({
       const cardStatusText = (card) => s.loading
         ? t('statusLoading')
         : cardActive(card) ? t('home.statusOn') : t('home.statusOff')
+      const stopCardFlash = () => {
+        if (flashCardTimer.current) {
+          clearTimeout(flashCardTimer.current)
+          flashCardTimer.current = null
+        }
+        setFlashCard(null)
+      }
+      /** 点开卡片：先记下首页滚动位置与卡片 id；返回首页时恢复滚动并闪烁该卡片边框 2 秒。 */
+      const openCard = (card) => {
+        savedHomeScroll.current = captureScrollState(homeRef.current)
+        lastCardRef.current = card.id
+        stopCardFlash()
+        setView(card.page)
+      }
+      const backToHome = () => {
+        setView('home')
+        const id = lastCardRef.current
+        if (id === null) return
+        stopCardFlash()
+        setFlashCard(id)
+        flashCardTimer.current = window.setTimeout(() => {
+          flashCardTimer.current = null
+          setFlashCard(null)
+        }, 2000)
+      }
       const homeCard = (card) => {
         const title = t(card.titleKey)
+        const flashing = flashCard === card.id
+        // 动效降级：减少动态效果时不做闪烁，改为静态描边 2 秒（同样会退出，不靠颜色单独传意——状态文字仍在）
+        const flashStyle = !flashing
+          ? S.homeCard
+          : REDUCED_MOTION
+            ? { ...S.homeCard, border: '1px solid ' + C.accent, boxShadow: '0 0 0 2px ' + C.accent }
+            : { ...S.homeCard, animation: 'dsh-comfort-card-flash 2s ease-out' }
         return h('button', {
           key: card.id,
           type: 'button',
-          style: S.homeCard,
+          style: flashStyle,
           'data-comfort-home-card': card.id,
           'data-comfort-page': card.page,
+          'data-comfort-card-flash': flashing ? 'true' : undefined,
           'aria-label': t('home.open', { title }),
-          onClick: () => setView(card.page),
+          onClick: () => openCard(card),
         },
           h('span', { style: S.homeCardTitle }, title),
           h('span', { style: S.homeCardDesc }, t(card.descKey)),
@@ -1631,6 +1745,7 @@ window.__ModuleLoader__.load({
       const homePanel = h('div', {
         key: 'panel-home',
         id: 'dsh-comfort-panel-home',
+        ref: homeRef,
         role: 'region',
         'aria-label': t('home.nav'),
         hidden: view !== 'home',
@@ -1683,45 +1798,11 @@ window.__ModuleLoader__.load({
           h(DetailShell, {
             active: view !== 'home',
             title: pageLabel(view),
-            onBack: () => setView('home'),
+            onBack: backToHome,
             notice: noticeNode,
           }, [
-          pagePanel('simple', [
-            featureCard('open-native', null, h('span', { style: KEYCAP_ROW },
-              h(Keycap, null, t('key.rightClick')),
-              h('span', null, t('feature.openNative.titleShort')),
-            )),
-            featureCard('turn-changes'),
-            featureCard('rewind', h(Stack, { gap: '12px' },
-              h(Row, {
-                title: t('feature.rewind.confirm'),
-                desc: t('feature.rewind.confirmDesc'),
-                control: featureToggle('rewindConfirm', 'feature.rewind.confirm'),
-              }),
-              h(Row, {
-                title: t('feature.rewindRestore.title'),
-                desc: t('feature.rewindRestore.desc'),
-                control: featureToggle('rewindRestoreFiles', 'feature.rewindRestore.title'),
-              }),
-              numberSlider(
-                'rewindMaxFileMB', 'feature.rewindRestore.maxSize', 'feature.rewindRestore.maxSizeHint',
-                1, 256, DEFAULT_MAX_FILE_MB, 'feature.rewindRestore.maxSizeValue',
-                !Boolean(s.settings.rewindRestoreFiles),
-              ),
-            )),
-            featureCard('workspace-order', h(Stack, { gap: '12px' },
-              h(Row, {
-                title: t('feature.workspaceOrder.pauseOnHover'),
-                desc: t('feature.workspaceOrder.pauseOnHoverDesc'),
-                control: featureToggle('autoOrderPauseOnHover', 'feature.workspaceOrder.pauseOnHover'),
-              }),
-              h(Row, {
-                title: t('feature.workspaceOrder.turnEndOnly'),
-                desc: t('feature.workspaceOrder.turnEndOnlyDesc'),
-                control: featureToggle('autoOrderTurnEndOnly', 'feature.workspaceOrder.turnEndOnly'),
-              }),
-            )),
-          ]),
+          pagePanel('conditional', extraPanelNode('conditional', conditionalPanel)),
+          pagePanel('title', extraPanelNode('title', titlePanel)),
           pagePanel('plan-mode', h(Card, {
             key: 'plan-mode',
             title: t('planMode.cardTitle'),
@@ -1772,6 +1853,32 @@ window.__ModuleLoader__.load({
               ),
             ),
           })),
+          pagePanel('surgery', llmPanel.Component
+            ? h(llmPanel.Component, { view: 'surgery' })
+            : h('p', { style: S.hint, role: llmPanel.error ? 'alert' : undefined },
+                llmPanel.error ? t('tab.surgeryError', { error: llmPanel.error }) : t('tab.surgeryLoading'))),
+          pagePanel('llm', llmPanel.Component
+            ? h(llmPanel.Component, { view: 'llm' })
+            : h('p', { style: S.hint, role: llmPanel.error ? 'alert' : undefined },
+                llmPanel.error ? t('tab.llmError', { error: llmPanel.error }) : t('tab.llmLoading'))),
+          pagePanel('rewind', featureCard('rewind', h(Stack, { gap: '12px' },
+            h(Row, {
+              title: t('feature.rewind.confirm'),
+              desc: t('feature.rewind.confirmDesc'),
+              control: featureToggle('rewindConfirm', 'feature.rewind.confirm'),
+            }),
+            h(Row, {
+              title: t('feature.rewindRestore.title'),
+              desc: t('feature.rewindRestore.desc'),
+              control: featureToggle('rewindRestoreFiles', 'feature.rewindRestore.title'),
+            }),
+            numberSlider(
+              'rewindMaxFileMB', 'feature.rewindRestore.maxSize', 'feature.rewindRestore.maxSizeHint',
+              1, 256, DEFAULT_MAX_FILE_MB, 'feature.rewindRestore.maxSizeValue',
+              !Boolean(s.settings.rewindRestoreFiles),
+            ),
+          ))),
+          pagePanel('doomLoop', extraPanelNode('doomLoop', doomLoopPanel)),
           pagePanel('interrupt-continue', featureCard('interrupt-continue', h(Stack, { gap: '12px' },
             numberSlider(
               'continueMaxRetries', 'feature.continue.maxRetries', 'feature.continue.maxRetriesHint',
@@ -1830,18 +1937,24 @@ window.__ModuleLoader__.load({
             })),
             h('span', { style: S.hint }, lastContinueText),
           ))),
-          pagePanel('surgery', llmPanel.Component
-            ? h(llmPanel.Component, { view: 'surgery' })
-            : h('p', { style: S.hint, role: llmPanel.error ? 'alert' : undefined },
-                llmPanel.error ? t('tab.surgeryError', { error: llmPanel.error }) : t('tab.surgeryLoading'))),
-          pagePanel('llm', llmPanel.Component
-            ? h(llmPanel.Component, { view: 'llm' })
-            : h('p', { style: S.hint, role: llmPanel.error ? 'alert' : undefined },
-                llmPanel.error ? t('tab.llmError', { error: llmPanel.error }) : t('tab.llmLoading'))),
           pagePanel('notify', extraPanelNode('notify', notifyPanel)),
-          pagePanel('title', extraPanelNode('title', titlePanel)),
-          pagePanel('conditional', extraPanelNode('conditional', conditionalPanel)),
-          pagePanel('doomLoop', extraPanelNode('doomLoop', doomLoopPanel)),
+          pagePanel('turn-changes', featureCard('turn-changes')),
+          pagePanel('workspace-order', featureCard('workspace-order', h(Stack, { gap: '12px' },
+            h(Row, {
+              title: t('feature.workspaceOrder.pauseOnHover'),
+              desc: t('feature.workspaceOrder.pauseOnHoverDesc'),
+              control: featureToggle('autoOrderPauseOnHover', 'feature.workspaceOrder.pauseOnHover'),
+            }),
+            h(Row, {
+              title: t('feature.workspaceOrder.turnEndOnly'),
+              desc: t('feature.workspaceOrder.turnEndOnlyDesc'),
+              control: featureToggle('autoOrderTurnEndOnly', 'feature.workspaceOrder.turnEndOnly'),
+            }),
+          ))),
+          pagePanel('open-native', featureCard('open-native', null, h('span', { style: KEYCAP_ROW },
+            h(Keycap, null, t('key.rightClick')),
+            h('span', null, t('feature.openNative.titleShort')),
+          ))),
           ]),
         ],
       })
@@ -1867,39 +1980,39 @@ window.__ModuleLoader__.load({
 
     /**
      * Cordis 0.4 起关联服务键名从 remote.<name> 改为 remote:<name>，旧点号键仅在 0.4 兼容层保留。
-     * 同时订阅两种键，谁先就绪触发一次回调，兼容 0.3 与 0.4；返回值释放两路注入。
+     * 同时订阅两种键，谁先就绪触发一次回调，兼容 0.3 与 0.4。两个子 fiber 挂在调用方 fiber 上，
+     * 随插件卸载自动清理（ctx.inject 返回的是 Fiber 对象，不能当 disposer 调用）。
+     * 回调返回的清理函数在依赖失效时由 Cordis 执行：复位“已触发”闩锁并释放回调资源，
+     * 使服务重新提供（fiber epoch 变化）后还能再次注入，否则清理后再也置不回句柄。
      */
     function injectRemoteNamespace (ctx, name, callback) {
-      if (typeof ctx.inject !== 'function') return () => {}
+      if (typeof ctx.inject !== 'function') return
       let fired = false
       const run = (child) => {
         if (fired) return undefined
         fired = true
-        return callback(child)
+        const dispose = callback(child)
+        return () => {
+          fired = false
+          if (typeof dispose === 'function') dispose()
+        }
       }
-      const disposers = []
       for (const key of [`remote:${name}`, `remote.${name}`]) {
         try {
-          const dispose = ctx.inject(['remote', key], run)
-          if (typeof dispose === 'function') disposers.push(dispose)
+          ctx.inject(['remote', key], run)
         } catch { /* 某宿主不认该键时由另一路兜底 */ }
-      }
-      return () => {
-        for (const dispose of disposers) {
-          try { dispose() } catch { /* 已释放 */ }
-        }
       }
     }
 
     const inject = ['slots', 'locale', 'remote', 'contextMenus']
 
     /** 交给宿主用系统默认程序打开。返回是否已受理（调用本身是异步的）。 */
-    function openWithDefaultApp (ctx, path) {
+    function openWithDefaultApp (path) {
       let pending
       if (desktopFiles !== null && typeof desktopFiles.open === 'function') {
         pending = desktopFiles.open({ path })
       } else {
-        const session = ctx.remote && ctx.remote.session
+        const session = sessionRemote
         if (!session || typeof session.openWorkspacePath !== 'function') {
           console.warn(LOG, '宿主缺少 remote.desktopFiles.open 与 remote.session.openWorkspacePath，已跳过接管')
           return false
@@ -1922,7 +2035,7 @@ window.__ModuleLoader__.load({
      *   · 右键：用系统默认程序打开原文件。
      * 任何判断失败都放行，让宿主按原逻辑处理。
      */
-    function installCardHooks (ctx) {
+    function installCardHooks () {
       if (typeof document === 'undefined' || typeof document.addEventListener !== 'function') {
         return () => {}
       }
@@ -1943,7 +2056,7 @@ window.__ModuleLoader__.load({
             if (clickedButton !== null && clickedButton !== previewButton) return
             const path = pathOf(previewButton)
             if (path === null) return
-            if (!openWithDefaultApp(ctx, path)) return
+            if (!openWithDefaultApp(path)) return
             event.preventDefault()
             event.stopPropagation()
             return
@@ -1956,7 +2069,7 @@ window.__ModuleLoader__.load({
           if (row === null || !card.contains(row)) return
           const path = pathFromDescription(row)
           if (path === null) return
-          if (!openWithDefaultApp(ctx, path)) return
+          if (!openWithDefaultApp(path)) return
 
           event.preventDefault()
           event.stopPropagation()
@@ -1983,6 +2096,16 @@ window.__ModuleLoader__.load({
         console.warn(LOG, t('localeFallback'))
       }
 
+      // 首页卡片闪烁的 keyframes：返回首页时用，一次性注入，插件卸载时移除
+      ctx.effect(() => {
+        ensureCardFlashStyle()
+        return () => {
+          if (typeof document !== 'undefined' && typeof document.getElementById === 'function') {
+            document.getElementById(CARD_FLASH_STYLE_ID)?.remove()
+          }
+        }
+      }, 'dsh-comfort-card-flash-style')
+
       // 原生打开：0.3.0 用 remote.desktopFiles；旧宿主没有该命名空间，回调不执行，走旧通道兜底
       desktopFiles = null
       if (typeof ctx.inject === 'function') {
@@ -1990,6 +2113,15 @@ window.__ModuleLoader__.load({
           desktopFiles = child && child.remote ? child.remote.desktopFiles : null
           return () => { desktopFiles = null }
         }), 'dsh-comfort-desktop-files')
+      }
+
+      // 会话 Remote 命名空间（撤回图片附件回填用）：0.3 是 remote.session，0.4 是 remote:session
+      sessionRemote = null
+      if (typeof ctx.inject === 'function') {
+        ctx.effect(() => injectRemoteNamespace(ctx, 'session', (child) => {
+          sessionRemote = child && child.remote ? child.remote.session ?? null : null
+          return () => { sessionRemote = null }
+        }), 'dsh-comfort-remote-session')
       }
 
       // 轮询：只在前台刷新，页面隐藏时停手
@@ -2005,7 +2137,7 @@ window.__ModuleLoader__.load({
       }, 'dsh-comfort-poll')
 
       // 卡片入口：present 左键 + 改动卡右键
-      ctx.effect(() => installCardHooks(ctx), 'dsh-comfort-card-hooks')
+      ctx.effect(() => installCardHooks(), 'dsh-comfort-card-hooks')
 
       // 置顶项目的视觉标记（图钉 + 标题加粗）：DOM 增强，React 重渲染后由 observer 补回
       ctx.effect(() => {
@@ -2078,7 +2210,7 @@ window.__ModuleLoader__.load({
           require.async('./client.rewind.js')
             .then((mod) => {
               if (disposed) return
-              disposeRewind = mod.mount(ctx, { t, featureOn, setting })
+              disposeRewind = mod.mount(ctx, { t, featureOn, setting, remoteSession: () => sessionRemote })
             })
             .catch((error) => console.warn(LOG, '撤回功能加载失败：', error))
           return () => {
@@ -2126,7 +2258,7 @@ window.__ModuleLoader__.load({
         }, 'dsh-comfort-plan-sidebar')
       }
 
-      // LLM 体验优化（独立 chunk）：总是加载——输入区推荐条 / 优化按钮与设置页的 LLM 标签都靠它。
+      // LLM 体验优化（独立 chunk）：总是加载——输入区推荐条 / 优化按钮与设置页的 LLM 辅助详情页都靠它。
       if (typeof require.async === 'function') {
         ctx.effect(() => {
           let disposed = false

@@ -46,6 +46,12 @@ export const SURGERY_SOURCE_KIND = 'dsh-comfort-by-llm-surgery'
 /** 替换摘要的固定头，便于人和界面辨认。 */
 export const SURGERY_SUMMARY_HEADER = '【上下文压缩摘要】'
 
+/**
+ * apply 成功返回附带的回查提示（用户拍板 2026-12-30）：压缩完成后让 Agent 重新意识到
+ * 可以用 context_compact_search / context_compact_original 找回被压缩的原文。
+ */
+export const SURGERY_RECALL_HINT = '原文未丢失：需要旧细节时先用 context_compact_search 按字面关键词检索被压缩原文；再用 context_compact_original 按摘要头“原范围”的起止 seq（或上面 segments 的 startSeq/endSeq）分页回读原文（含推理块与工具结果）。只读，可随时调用。'
+
 /** 摘要文本长度上限。 */
 export const MAX_SURGERY_SUMMARY_CHARS = 12000
 

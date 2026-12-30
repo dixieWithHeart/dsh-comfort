@@ -1,7 +1,7 @@
 /**
  * DSH 0.4.0-rc.1 兼容性静态检查。
  * 依据：upstream v0.4.0-rc.1 升级指南（v0.3.0-rc.4 / v0.4.0-alpha.1..3）与源码核对；
- * 本地运行环境仍是 0.3.0-rc.5，本脚本只守住不依赖已移除 API、双键注入齐全与版本范围。
+ * 本机运行环境已升级到 0.4.0-rc.1；本脚本只守住不依赖已移除 API、双键注入齐全与版本范围。
  */
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
@@ -71,7 +71,11 @@ check('ctx.on / ctx.once 不使用布尔第三参（0.4 只接受 EventOptions �
 check('客户端 remote 关联服务使用 0.3/0.4 双键注入辅助', () => {
   const main = read('client.js')
   const llm = read('client.llm.js')
-  for (const [name, text, ns] of [['client.js', main, 'desktopFiles'], ['client.llm.js', llm, 'models']]) {
+  for (const [name, text, ns] of [
+    ['client.js', main, 'desktopFiles'],
+    ['client.js', main, 'session'],
+    ['client.llm.js', llm, 'models'],
+  ]) {
     assert.ok(text.includes('function injectRemoteNamespace'), `${name} 缺少 injectRemoteNamespace 辅助`)
     assert.ok(text.includes('`remote:${name}`') && text.includes('`remote.${name}`'), `${name} 未同时订阅冒号键与点号键`)
     assert.ok(text.includes(`injectRemoteNamespace(ctx, '${ns}'`), `${name} 未通过双键辅助注入 ${ns}`)

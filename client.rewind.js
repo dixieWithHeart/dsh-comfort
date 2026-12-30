@@ -104,8 +104,8 @@ window.__ModuleLoader__.load({
     let unmappedRetryWindowAt = 0
     let unmappedRetryCount = 0
     let diagnosedUnmapped = false
-    /** 插件根上下文，供撤回后重新发起一轮消息。 */
-    let rootCtx = null
+    /** 读取 `remote.session` 命名空间：由主客户端经 0.3/0.4 双键注入，拿不到时返回 null。 */
+    let getSessionRemote = null
     /**
      * 宿主的输入动作面（`InputActions`）：`ui-conversation` 用
      * `uiSession.provide({ props: ['inputActions'] })` 把它发给每个 session 作用域的
@@ -463,7 +463,7 @@ window.__ModuleLoader__.load({
      * 不需要插件自己开路由。
      */
     async function fetchImageBytes (attachment, readSessionId) {
-      const session = rootCtx && rootCtx.remote ? rootCtx.remote.session : undefined
+      const session = typeof getSessionRemote === 'function' ? getSessionRemote() : undefined
       if (!session || typeof session.attachment !== 'function') return null
       try {
         const result = await session.attachment({ sessionId: readSessionId, attachment })
@@ -672,7 +672,7 @@ window.__ModuleLoader__.load({
     async function requestReask (reask) {
       if (!featureOn('rewind-reask')) return
       if (sessionId === null) return
-      const session = rootCtx && rootCtx.remote ? rootCtx.remote.session : undefined
+      const session = typeof getSessionRemote === 'function' ? getSessionRemote() : undefined
       if (!session || typeof session.prompt !== 'function') {
         console.warn(LOG, '宿主没有 remote.session.prompt，跳过重问')
         return
@@ -1052,7 +1052,7 @@ window.__ModuleLoader__.load({
       translate = deps.t
       if (typeof deps.featureOn === 'function') featureOn = deps.featureOn
       if (typeof deps.setting === 'function') readSetting = deps.setting
-      rootCtx = ctx
+      getSessionRemote = typeof deps.remoteSession === 'function' ? deps.remoteSession : null
       ensureStyle()
       console.info(LOG, 'rewind chunk ready: turn-attr watcher')
 

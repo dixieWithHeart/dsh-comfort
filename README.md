@@ -2,7 +2,7 @@
 
 把日常操作里最费手的事收进一个插件：**右键交付卡片或改动卡用系统默认程序打开**、**每条用户消息旁的撤回按钮**、**工作区自动排序**、**历史轮改动文件**、**回合中断后自动继续**、**提示音与系统通知**、**会话标题规则**、**条件规则**、**推理死循环防护**，以及并入的 **LLM 体验优化**（推荐继续提示词、优化输入提示词、上下文自压缩）。左键保留宿主自己的预览与审阅。DSH 0.4 起宿主自带会话全文搜索，本插件的 Ctrl+F 当前会话查找已于 0.34.0 移除并归档。
 
-设置页只有一个导航项（设置 →“多功能质量改善”），页头右侧是总开关。首页以两列卡片展示全部 13 项功能，分三组小标题：“简单功能”（打开原文件 / 历史轮改动文件 / 会话撤回 / 工作区自动排序）、“调用 LLM 的功能”（推荐继续提示词 / 优化输入提示词 / 上下文自压缩）、“其他功能”（自动进入计划模式 / 中断继续 / 提示音 / 会话标题 / 条件规则 / 推理死循环防护）；点击卡片进入对应详情页（共 9 个详情页：简单功能 / 计划模式 / 中断继续 / 上下文自压缩 / LLM 辅助 / 提示音 / 会话标题 / 条件规则 / 推理死循环防护），详情页顶部“返回首页”回到卡片目录，不再显示标签栏。每个功能独立开关，关掉页头总开关只停动作，设置页仍可打开。原独立插件 `dsh-comfort-by-llm`、`dsh-notify-chime`、`dsh-session-title-rules`、`dsh-conditional-rules`、`dsh-doom-loop-guard` 已分别并入本插件并归档到 `plugins\_archive\`，无需再同时安装；会话内查找 chunk 归档在 `plugins\_archive\dsh-comfort-find\`。
+设置页只有一个导航项（设置 →“多功能质量改善”），页头右侧是总开关。首页以两列卡片展示全部 13 项功能，按功能相近 / 联动分四组小标题，组内与组间按模块体量从大到小：“规则与注入”（条件规则 / 会话标题 / 自动进入计划模式）、“LLM 与上下文”（上下文自压缩 / 推荐继续提示词 / 优化输入提示词）、“对话与回合”（会话撤回 / 推理死循环防护 / 中断继续）、“界面与交互”（提示音 / 历史轮改动文件 / 工作区自动排序 / 右键打开原文件）；点击卡片进入对应详情页（共 12 个：条件规则 / 会话标题 / 计划模式 / 上下文自压缩 / LLM 辅助 / 会话撤回 / 推理死循环防护 / 中断继续 / 提示音 / 历史轮改动文件 / 工作区自动排序 / 右键打开原文件），详情页顶部“返回首页”回到卡片目录，不再显示标签栏。每个功能独立开关，关掉页头总开关只停动作，设置页仍可打开。原独立插件 `dsh-comfort-by-llm`、`dsh-notify-chime`、`dsh-session-title-rules`、`dsh-conditional-rules`、`dsh-doom-loop-guard` 已分别并入本插件并归档到 `plugins\_archive\`，无需再同时安装；会话内查找 chunk 归档在 `plugins\_archive\dsh-comfort-find\`。
 
 ## 安装
 
@@ -23,7 +23,7 @@ dsh plugin --profile desktop add dsh-comfort
 
 - `engines.dsh` 为 `>=0.2.2-rc.5`；DSH 0.4 的插件兼容性检查使用 `semver.satisfies(..., { includePrerelease: true })`，因此同时接受 0.3.x 与 `0.4.0-rc.1`。
 - 0.34.0 已按 DSH `0.4.0-rc.1` 升级指南做静态适配：客户端对 `remote.session` / `remote.desktopFiles` / `remote.models` 采用 `remote:<name>`（0.4）与 `remote.<name>`（0.3）双键注入；不使用 0.4 已移除的 `agent/request-error`、`agentCarrier`、`agentLoop.create`、`@deepseek-ai/dsh-agent-tool-presentation`、`compactionRetries`、`remote.session.search` 等接口。
-- 本地运行环境仍是 0.3.0-rc.5；0.4.0-rc.1 实机运行验证记为验证债，升级 DSH 后需确认登录、旧设置与迁移、UI 槽位与内置搜索。0.4 的 `compaction-basic` 阈值语义变化见项目知识库 `DSH0.4适配清单_2026-12-27.md`。
+- 本机运行环境已于 2026-12-27 升级到 `0.4.0-rc.1`（用户目测无异常）；登录、旧设置与迁移、UI 槽位与内置搜索的逐项实机确认仍以用户验证为准。0.4 的 `compaction-basic` 阈值语义变化见项目知识库 `DSH0.4适配清单_2026-12-27.md`。
 - 0.4 起宿主自带会话全文搜索；本插件原 Ctrl+F 当前会话查找已移除并归档在 `plugins\_archive\dsh-comfort-find\`。
 
 ## 功能
@@ -35,7 +35,7 @@ dsh plugin --profile desktop add dsh-comfort
 | 撤回时恢复文件 | 关 | 只恢复该回合改过的文本文件；二进制与 shell 直写不覆盖。默认关，误恢复会覆盖你后来的修改 |
 | 工作区自动排序 | 开 | 按最近一次对话时间排列左侧工作区；宿主 `workspaces.insertBefore` 持久化，刷新与重启保持。鼠标停在侧栏列表上时暂停（可关）；可切换为只在回合结束时排序 |
 | 工作区不自动排序 | — | 项目右键菜单“不自动排序”：该项目固定在最前并停止参与按时间的排序；再点“恢复自动排序”放回自动排序 |
-| 历史轮改动文件 | 开 | 宿主摘要只在内存；DSH 重启或会话重开后，旧轮次的改动卡仍能列出文件名与增删行数，点击打开；设置页“简单功能”详情页内可关闭显示（只隐藏持久卡片，已保存记录保留） |
+| 历史轮改动文件 | 开 | 宿主摘要只在内存；DSH 重启或会话重开后，旧轮次的改动卡仍能列出文件名与增删行数，点击打开；设置页“历史轮改动文件”详情页内可关闭显示（只隐藏持久卡片，已保存记录保留） |
 | 中断继续 | 开 | 回合因临时故障（超时 / 限流 / 服务器错误 / 网络错误 / 空响应 / 流提前结束）中断后自动补发 `continue`；默认白名单，可切黑名单；余额或配额不足等终态默认不续跑；同一会话连续失败上限默认 20 次，成功或手动发消息后重置 |
 | 推荐继续提示词 | 开 | 回合结束后复用当前会话完整对话前缀生成 3 条后续提示词，在输入框上方展示；点一条填入输入框（不发送）；`suggestMaxChars` 控制每条长度（默认 32，8–64）；可关自动生成改手动；模型固定跟随当前会话 |
 | 优化输入提示词 | 开 | 发送按钮前“优化”按钮按“目标 / 对象或范围 / 当前问题 / 期望结果”改写草稿并替换，可撤销 30 秒；可跟随当前会话或指定 DSH 模型目录中的模型 |
@@ -44,11 +44,11 @@ dsh plugin --profile desktop add dsh-comfort
 
 ### LLM 体验优化（原 `dsh-comfort-by-llm`）
 
-推荐继续提示词与优化输入提示词在设置页“LLM 辅助”详情页内（首页“调用 LLM 的功能”组），受 LLM 段总开关 `llmEnabled`（原 `enabled`）与页面总开关 `enabled` 共同控制；上下文自压缩已独立为“上下文自压缩”详情页，只受页面总开关与 `surgeryEnabled` 控制，不受 `llmEnabled` 影响。
+推荐继续提示词与优化输入提示词在设置页“LLM 辅助”详情页内（首页“LLM 与上下文”组），受 LLM 段总开关 `llmEnabled`（原 `enabled`）与页面总开关 `enabled` 共同控制；上下文自压缩已独立为“上下文自压缩”详情页（同组），只受页面总开关与 `surgeryEnabled` 控制，不受 `llmEnabled` 影响。
 
 - **推荐继续提示词**：Host 复用当前会话活 Agent/Session 的完整对话前缀（`session.deriveMessages()` + `requestHeader().tools` + `session.toolHistory()` + `sessionId`），在末尾追加 request-only 用户指令生成 3 条 JSON 字符串数组建议；不设 `system`、不写会话、不进入上下文；找不到活会话返回 `session-not-live`（404）。请求与官方 `compaction-basic` 摘要请求同款，可复用上游 KV 缓存。缓存按 `sessionId + 最后 turn/end seq + 字数上限 + 提示词` 放内存（最多 200 会话）；自动模式在新回合结束后请求，手动模式点“推荐下一步”，“换一批”带 `force:true`。草稿非空 / 回合运行中 / 输入处理中时建议区只做视觉隐藏并保留占位；对话区距底部超过 24px 淡出、回到 24px 内淡入。
 - **优化输入提示词**：只把草稿文本发给模型（不带会话上下文），返回后剥掉外层代码围栏；单次草稿上限 12000 字、输出上限 16000 字符；返回前草稿变化或会话切换则丢弃不覆盖；含 `@` 引用的草稿禁用。模型配置（`optimizeModelSource` / `optimizeProvider` / `optimizeModel` / `optimizeReasoningEffort`）在“优化输入提示词”卡片内的“模型配置”区选择，默认跟随当前会话，可指定 `remote.models.catalog()` 中的 provider / 模型 / 推理强度；失效直接报 `configured-model-unavailable`（503），不静默回退。辅助调用带 `sessionId`（推荐用活会话 id；优化用请求里的会话 id，缺省 `dsh-comfort-llm-<uuid>`）；超时 60 秒（客户端 90 秒）。
-- **上下文自压缩**：六个工具都能带可选 `sessionId` 指向当前 DSH 进程的另一个活会话；工具按设置动态注册 / 注销（页面总开关或 `surgeryEnabled` 关闭时不暴露；不受 `llmEnabled` 影响）。`context_compact_list` 按保护规则切出已闭合可压缩分段；`context_compact_read` 可选预览（含 `[推理]` 块，分页 6000/200–16000，返回 `fullyRead` 进度，不参与 apply 门槛）；`context_compact_apply` 先全量校验所有分段（每段 `confirm: true` + `impact` ≤500 字、保护内容、配对、未闭合 compaction 锁、重叠、摘要变小等），全部通过再按 surface 顺序逐段写入 `user/message` + `surfaceOp: { op:'replace', ... }`，摘要头自动写入 `原范围` 与 `删减确认`；`context_compact_search` 按不区分大小写字面子串检索曾被压缩遮蔽的原文；`context_compact_original` 按同条压缩记录内的原范围分页回读。跨会话写入要求目标空闲（`target-busy` 409）；读取进度与幂等缓存按会话隔离；`source.kind` 为 `dsh-comfort-by-llm-surgery`；完整契约见 [docs/surgery-operations.md](docs/surgery-operations.md)。
+- **上下文自压缩**：六个工具都能带可选 `sessionId` 指向当前 DSH 进程的另一个活会话；工具按设置动态注册 / 注销（页面总开关或 `surgeryEnabled` 关闭时不暴露；不受 `llmEnabled` 影响）。`context_compact_list` 按保护规则切出已闭合可压缩分段；`context_compact_read` 可选预览（含 `[推理]` 块，分页 6000/200–16000，返回 `fullyRead` 进度，不参与 apply 门槛）；`context_compact_apply` 先全量校验所有分段（每段 `confirm: true` + `impact` ≤500 字、保护内容、配对、未闭合 compaction 锁、重叠、摘要变小等），全部通过再按 surface 顺序逐段写入 `user/message` + `surfaceOp: { op:'replace', ... }`，摘要头自动写入 `原范围` 与 `删减确认`；`context_compact_search` 按不区分大小写字面子串检索曾被压缩遮蔽的原文；`context_compact_original` 按同条压缩记录内的原范围分页回读；`context_compact_apply` 成功返回附带 `recallHint` 字段提醒可回查原文（失败返回不带，幂等重放携带）。跨会话写入要求目标空闲（`target-busy` 409）；读取进度与幂等缓存按会话隔离；`source.kind` 为 `dsh-comfort-by-llm-surgery`；完整契约见 [docs/surgery-operations.md](docs/surgery-operations.md)。
 - **触发方式**：`surgeryTrigger=user-only`（默认，仅用户点名）或 `proactive`（允许 Agent 主动；通过 `systemPrompt.context` 注入恒定提示，绕开 complete persona 对 section 的裁剪）。
 - **提示词自定义**：三个功能各有一份可编辑提示词（`suggestPrompt` / `optimizePrompt` / `surgeryPrompt`，空串=内置默认，单条上限 8000 字符），失焦保存或一键恢复默认；界面语言切英文时默认提示词仍保持中文，除非手动改英文。
 
@@ -118,7 +118,7 @@ DSH 0.4.0-rc.1 起宿主自带会话全文搜索（侧边栏跨会话搜索标�
 
 ### 并入的提示音 / 会话标题 / 条件规则（0.30.0）
 
-原三个独立插件自 2026-12-25 起并入本插件，设置页首页“其他功能”组下新增对应三张卡片，点击后进入各自详情页；旧源码归档在 `plugins\_archive\`，旧 npm / GitHub 仓库保留但不再加载。
+原三个独立插件自 2026-12-25 起并入本插件，设置页首页新增对应三张卡片（0.35.0 起分别归入“规则与注入”“界面与交互”组），点击后进入各自详情页；旧源码归档在 `plugins\_archive\`，旧 npm / GitHub 仓库保留但不再加载。
 
 - **提示音**：事件提示音（finished / interrupted / error / question / approval / plan-review / goal-blocked / job-failed）、六套内置音色 + 自定义 WAV/MP3/M4A 上传、静音当前会话、系统通知；音效资源在 `assets/`，设置保存在 `dsh-comfort.json` 的 `notify` 命名空间；数据目录 `~/.dsh/dsh-comfort-sounds/`（旧 `dsh-notify-chime-sounds/` 自动复制迁移）。
 - **会话标题**：`session_title` 工具（get / set / check / history）与 `titleAudit` 投影、标题质量检查与审计；设置保存在 `title` 命名空间，审计写入 `~/.dsh/dsh-comfort-title-audit.json`（旧 `dsh-session-title-audit.json` 自动回退读取并迁移）；`session-title-guidance` 上下文保留。
@@ -127,7 +127,7 @@ DSH 0.4.0-rc.1 起宿主自带会话全文搜索（侧边栏跨会话搜索标�
 
 ### 推理死循环防护（原 `dsh-doom-loop-guard`，0.33.0）
 
-原独立插件 `dsh-doom-loop-guard@1.6.3` 自 2026-12-26 起并入本插件，首页“其他功能”组下新增“推理死循环防护”卡片（第 13 张），点击进入独立详情页；旧源码归档在 `plugins\_archive\dsh-doom-loop-guard\`，旧 npm / GitHub 仓库保留但不再加载。
+原独立插件 `dsh-doom-loop-guard@1.6.3` 自 2026-12-26 起并入本插件，首页新增“推理死循环防护”卡片（0.35.0 起在“对话与回合”组），点击进入独立详情页；旧源码归档在 `plugins\_archive\dsh-doom-loop-guard\`，旧 npm / GitHub 仓库保留但不再加载。
 
 - **实时检测**：包装 `llm/stream`，识别推理/回复中的破折号填充、括号嵌套、短句重复、任意单元连续重复（3–40 字符单元达到档位次数与跨度）；标点刷屏（连续感叹号/问号）只作弱信号，不提醒、不记录；不含语义打转。
 - **处置与门槛**：`observe` 只记录 / `nudge` 注入收敛提醒 / `cut` 截断并可选自动续跑（上限 `maxConsecutiveCuts`）；`warnAbovePercent` 到达后生效并在高占用时自动收紧阈值；防护等级 `preset` 分宽松 / 普通 / 敏感三档。
@@ -138,7 +138,7 @@ DSH 0.4.0-rc.1 起宿主自带会话全文搜索（侧边栏跨会话搜索标�
 
 ## 配置
 
-设置页：设置 →“多功能质量改善”。页头右侧为总开关；首页为 13 张功能卡片（三组：简单功能 / 调用 LLM 的功能 / 其他功能），点击进入 9 个详情页（简单功能 / 计划模式 / 中断继续 / 上下文自压缩 / LLM 辅助 / 提示音 / 会话标题 / 条件规则 / 推理死循环防护），详情页顶部“返回首页”；**改动即时保存**，没有保存按钮。
+设置页：设置 →“多功能质量改善”。页头右侧为总开关；首页为 13 张功能卡片（四组：规则与注入 / LLM 与上下文 / 对话与回合 / 界面与交互，组内与组间按模块体量从大到小），点击进入 12 个详情页（条件规则 / 会话标题 / 计划模式 / 上下文自压缩 / LLM 辅助 / 会话撤回 / 推理死循环防护 / 中断继续 / 提示音 / 历史轮改动文件 / 工作区自动排序 / 右键打开原文件），详情页顶部“返回首页”（回到首页时恢复离开前的滚动位置，并让刚进入的卡片边框闪烁 2 秒；`prefers-reduced-motion` 下改为静态描边）；**改动即时保存**，没有保存按钮。
 
 | 键 | 默认 | 说明 |
 | --- | --- | --- |
@@ -221,6 +221,17 @@ node tools/test-surgery.mjs                                # 上下文自压缩�
 node tools/test-llm-smoke.mjs                              # 合并后的设置迁移、统一路由与 LLM 装配冒烟
 node tools/test-llm-panel.mjs                              # LLM 面板 chunk 结构、渲染与挂载
 node tools/test-dsh04-compat.mjs                           # DSH 0.4.0-rc.1 兼容性静态检查（移除 API、双键注入、查找归档）
+node tools/test-conditional-core.mjs                       # 条件规则：条件求值、组合判定、渲染与规则校验
+node tools/test-conditional-integration.mjs                # 条件规则：事件→注入文本集成链路
+node tools/test-conditional-routes.mjs                     # 条件规则：路由契约（mock req/res）
+node tools/test-conditional-smoke.mjs                      # 条件规则：结构自洽冒烟
+node tools/test-conditional-stats.mjs                      # 条件规则：持久化统计契约
+node tools/test-conditional-tool.mjs                       # 条件规则：cond_inject 工具契约
+node tools/test-conditional-trace.mjs                      # 条件规则：最近注入记录契约
+node tools/test-notify-smoke.mjs                           # 提示音：宿主侧契约冒烟
+node tools/test-title-core.mjs                             # 会话标题：归一截断、事件折叠、来源、白名单、工具契约
+node tools/test-title-smoke.mjs                            # 会话标题：装配与结构契约冒烟
+node tools/test-settings-migration.mjs                     # 统一设置与旧数据迁移（旧文件→命名空间）
 node tools/test-doom-loop-smoke.mjs                        # 推理死循环防护：检测/截断阈值契约
 node tools/test-doom-loop-events.mjs                       # 防护记录：持久化、标题回填与旧事件迁移
 node tools/test-doom-loop-live.mjs                         # 实时链路：处置模式、上下文门槛与续跑

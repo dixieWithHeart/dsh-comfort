@@ -2,7 +2,7 @@
 // dsh-comfort 的 LLM 体验优化面板 chunk（原 dsh-comfort-by-llm 客户端）
 //
 // 由 dsh-comfort 主模块 `require.async('./client.llm.js')` 加载，由主设置页按 `view`
-// 拆成两个标签：`llm`（推荐继续提示词、优化输入提示词）与 `surgery`（上下文自压缩）。
+// 拆成两个视图：`llm`（推荐继续提示词、优化输入提示词）与 `surgery`（上下文自压缩）。
 // 提示词助手的输入框上方推荐条 / 优化按钮在 client.llm-assist.js chunk；由本文件 require.async 加载。
 
 window.__ModuleLoader__.load({
@@ -337,7 +337,7 @@ window.__ModuleLoader__.load({
       ...DICTS.zh,
       nav: 'LLM 体验优化',
       title: 'LLM 体验优化',
-      desc: '推荐继续提示词与优化输入提示词；上下文自压缩已拆到独立标签。每个功能独立开关；关掉总开关只停这两个功能。',
+      desc: '推荐继续提示词与优化输入提示词；上下文自压缩在独立详情页。每个功能独立开关；关掉总开关只停这两个功能。',
       footer: '设置保存在 {path}；改动即时生效。',
       'feature.suggest.title': '推荐继续提示词',
       'feature.suggest.desc': '回合结束后用当前会话的完整对话前缀发起辅助请求（不进入上下文），在输入框上方推荐 3 条接下来可能想发的提示词；点一条填入输入框。长度上限可在下方调整，模型固定跟随当前会话。',
@@ -378,7 +378,7 @@ window.__ModuleLoader__.load({
       ...DICTS.en,
       nav: 'Comfort by LLM',
       title: 'Comfort by LLM',
-      desc: 'LLM follow-up suggestions and prompt optimization; context compaction now has its own tab. Each feature has its own switch; the master switch only stops these two.',
+      desc: 'LLM follow-up suggestions and prompt optimization; context compaction lives on its own page. Each feature has its own switch; the master switch only stops these two.',
       footer: 'Settings live in {path}; changes apply immediately.',
       'feature.suggest.title': 'Suggested follow-ups',
       'feature.suggest.desc': 'After a turn ends, an auxiliary request reusing the full conversation prefix (not added to context) suggests 3 follow-up prompts above the composer; click one to fill the draft. Adjust the length limit below; the model always follows the current conversation.',
@@ -947,7 +947,7 @@ window.__ModuleLoader__.load({
       modelSectionTitle: { fontSize: '13px', fontWeight: 600, lineHeight: 1.5, color: C.text },
     }
 
-    // ═══ 5. LLM 体验优化面板（嵌入主设置页的“LLM 体验优化”标签）════════════
+    // ═══ 5. LLM 体验优化面板（嵌入主设置页的“LLM 辅助”详情页）════════════
     function SettingsCard (props) {
       const view = props && (props.view === 'llm' || props.view === 'surgery') ? props.view : 'all'
       const showLLM = view !== 'surgery'
@@ -1459,27 +1459,25 @@ window.__ModuleLoader__.load({
     // ═══ 6. 挂载（由 dsh-comfort 主客户端在 apply 中调用）═══════════════════
     /**
      * Cordis 0.4 起关联服务键名从 remote.<name> 改为 remote:<name>，旧点号键仅在 0.4 兼容层保留。
-     * 同时订阅两种键，谁先就绪触发一次回调，兼容 0.3 与 0.4；返回值释放两路注入。
+     * 同时订阅两种键，谁先就绪触发一次回调，兼容 0.3 与 0.4。两个子 fiber 挂在调用方 fiber 上，
+     * 随插件卸载自动清理；回调的清理函数复位闩锁并释放回调资源，服务重新提供后可再次注入。
      */
     function injectRemoteNamespace (ctx, name, callback) {
-      if (typeof ctx.inject !== 'function') return () => {}
+      if (typeof ctx.inject !== 'function') return
       let fired = false
       const run = (child) => {
         if (fired) return undefined
         fired = true
-        return callback(child)
+        const dispose = callback(child)
+        return () => {
+          fired = false
+          if (typeof dispose === 'function') dispose()
+        }
       }
-      const disposers = []
       for (const key of [`remote:${name}`, `remote.${name}`]) {
         try {
-          const dispose = ctx.inject(['remote', key], run)
-          if (typeof dispose === 'function') disposers.push(dispose)
+          ctx.inject(['remote', key], run)
         } catch { /* 某宿主不认该键时由另一路兜底 */ }
-      }
-      return () => {
-        for (const dispose of disposers) {
-          try { dispose() } catch { /* 已释放 */ }
-        }
       }
     }
 
