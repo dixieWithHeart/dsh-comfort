@@ -22,7 +22,8 @@ import {
   SUGGEST_MAX_CHARS_DEFAULT,
   SUGGEST_MAX_CHARS_MIN,
   SUGGEST_MAX_CHARS_MAX,
-  clampSuggestMaxChars,
+  suggestCountForMode,
+  suggestMaxCharsForMode,
   MODEL_SETTING_KEYS,
 } from './constants.js'
 import { isHumanUserMessage } from './surface.js'
@@ -45,10 +46,6 @@ export class AssistError extends Error {
 
 function isRecord (value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
-}
-
-function clip (text, max) {
-  return text.length > max ? `${text.slice(0, max)}…` : text
 }
 
 /** 去掉整段输出外层的 Markdown 代码围栏（只剥一层，正文里的围栏保留）。 */
@@ -151,18 +148,22 @@ export function buildOptimizeRequest (text, customPrompt) {
   }
 }
 
-function cleanSuggestionItem (value, maxChars = SUGGEST_MAX_CHARS_DEFAULT) {
+/**
+ * 清理单条建议：只做空白归一与去空，**不截断**。
+ * 字数上限只是提示词里的建议（用户拍板 2027-01-02），解析层不做硬性限制。
+ */
+function cleanSuggestionItem (value) {
   if (typeof value !== 'string') return null
   const cleaned = value.replace(/\s+/g, ' ').trim()
-  if (cleaned === '') return null
-  return clip(cleaned, clampSuggestMaxChars(maxChars))
+  return cleaned === '' ? null : cleaned
 }
 
 /**
  * 解析模型返回的建议。容忍 JSON 数组、`{"suggestions":[]}`、代码围栏与逐行编号列表。
+ * 不做字数截断（长度只在提示词里作建议）。
  * @returns {string[]}
  */
-export function parseSuggestions (raw, count = SUGGEST_COUNT, maxChars = SUGGEST_MAX_CHARS_DEFAULT) {
+export function parseSuggestions (raw, count = SUGGEST_COUNT) {
   const text = stripOuterFence(raw)
   if (text === '') return []
   let items = null
@@ -192,7 +193,7 @@ export function parseSuggestions (raw, count = SUGGEST_COUNT, maxChars = SUGGEST
   }
   const out = []
   for (const item of items) {
-    const cleaned = cleanSuggestionItem(item, maxChars)
+    const cleaned = cleanSuggestionItem(item)
     if (cleaned === null || out.includes(cleaned)) continue
     out.push(cleaned)
     if (out.length >= count) break
@@ -600,9 +601,12 @@ export function createLlmAssist (deps = {}) {
       return { suggestions: [], turn: summary.turn, cached: false, empty: true }
     }
     const stamp = summary.stamp
-    const maxChars = clampSuggestMaxChars(settings().suggestMaxChars)
-    const instruction = effectivePrompt(settings().suggestPrompt, defaultSuggestPrompt(maxChars))
-    const promptKey = `${maxChars}:${instruction}`
+    const current = settings()
+    const mode = current.suggestMode === 'cards' ? 'cards' : 'inline'
+    const count = suggestCountForMode(mode)
+    const maxChars = suggestMaxCharsForMode(mode, current.suggestMaxChars)
+    const instruction = effectivePrompt(current.suggestPrompt, defaultSuggestPrompt(maxChars, count))
+    const promptKey = `${count}:${maxChars}:${instruction}`
     if (!force) {
       const hit = cacheGet(sessionId, stamp, promptKey)
       if (hit !== null) {
@@ -621,7 +625,7 @@ export function createLlmAssist (deps = {}) {
         throw new AssistError('session-not-live', '当前会话没有已激活的 Agent，无法复用对话前缀生成推荐', 404)
       }
       const raw = await callSuggestionModel({ session, events, sessionId, instruction })
-      const suggestions = parseSuggestions(raw, SUGGEST_COUNT, maxChars)
+      const suggestions = parseSuggestions(raw, count)
       if (suggestions.length === 0) throw new AssistError('empty-output', '模型没有返回可用建议', 502)
       cacheSet(sessionId, {
         stamp,

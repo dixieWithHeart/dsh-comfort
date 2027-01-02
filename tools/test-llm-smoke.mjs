@@ -120,6 +120,11 @@ await check('设置白名单、枚举与 fail-loud 校验（合并 schema）', (
   assert.equal(settingsMod.sanitize({ suggestMaxChars: 999 }, base).suggestMaxChars, base.suggestMaxChars)
   assert.equal(settingsMod.sanitize({ suggestMaxChars: 1 }, base).suggestMaxChars, base.suggestMaxChars)
   assert.equal(settingsMod.sanitize({ suggestMaxChars: '32' }, base).suggestMaxChars, base.suggestMaxChars)
+  assert.equal(settingsMod.sanitize({ suggestMode: 'cards' }, base).suggestMode, 'cards')
+  assert.equal(settingsMod.sanitize({ suggestMode: 'inline' }, base).suggestMode, 'inline')
+  assert.equal(settingsMod.sanitize({ suggestMode: 'bogus' }, base).suggestMode, base.suggestMode)
+  assert.equal(settingsMod.resolveOptions({ suggestMode: 'cards' }).suggestMode, 'cards')
+  assert.throws(() => settingsMod.resolveOptions({ suggestMode: 'bogus' }), /must be one of/)
   assert.throws(() => settingsMod.resolveOptions({ surgeryTrigger: 'bogus' }), /must be one of/)
   assert.throws(() => settingsMod.resolveOptions({ llmEnabled: 'yes' }), /must be a boolean/)
   assert.throws(() => settingsMod.resolveOptions({ enabled: 'yes' }), /must be a boolean/)
@@ -375,7 +380,11 @@ await check('共享 state/set 路由：规范路径 + 旧前缀别名、onSettin
   const widened = await callRoute(routes, '/api/dsh-comfort/set', 'POST', JSON.stringify({ suggestMaxChars: 48 }))
   assert.equal(widened.status, 200)
   assert.equal(current.suggestMaxChars, 48)
-  assert.ok(widened.json.prompts.defaults.suggestPrompt.includes('不超过 48 个字'))
+  assert.ok(widened.json.prompts.defaults.suggestPrompt.includes('约 72 个字'), 'inline 默认：48×1.5=72')
+  const cardsSet = await callRoute(routes, '/api/dsh-comfort/set', 'POST', JSON.stringify({ suggestMode: 'cards' }))
+  assert.equal(cardsSet.status, 200)
+  assert.equal(cardsSet.json.settings.suggestMode, 'cards')
+  assert.ok(cardsSet.json.prompts.defaults.suggestPrompt.includes('约 48 个字'), 'cards 模式用设置值 48')
 
   const changesBeforeFailure = changes.length
   persistOk = false
@@ -650,6 +659,7 @@ await check('常量：LLM 功能注册表、来源标识与默认值', () => {
   assert.equal(DEFAULTS.optimizePrompt, '')
   assert.equal(DEFAULTS.surgeryPrompt, '')
   assert.equal(DEFAULTS.suggestMaxChars, 32)
+  assert.equal(DEFAULTS.suggestMode, 'inline')
   assert.deepEqual([...inject].sort(), ['systemPrompt', 'tools'], '冷启动必须等待 tools / systemPrompt 服务 active')
   assert.equal(Object.keys(LEGACY_MODEL_KEY_MAP).includes('assistModelSource'), true)
 })

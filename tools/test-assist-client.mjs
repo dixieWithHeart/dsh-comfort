@@ -215,6 +215,28 @@ function attachScrollStub (h, { scrollHeight, clientHeight, scrollTop }) {
 // ── 加载 chunk ─────────────────────────────────────────────────────────────
 let loaded = null
 globalThis.window = { __ModuleLoader__: { load: (mod) => { loaded = mod } } }
+// inline 幽灵的 keydown 监听挂在 document 上（捕获阶段）；测试用最小桩手工派发。
+const docListeners = new Map()
+globalThis.document = {
+  addEventListener (type, fn) {
+    if (!docListeners.has(type)) docListeners.set(type, new Set())
+    docListeners.get(type).add(fn)
+  },
+  removeEventListener (type, fn) {
+    const set = docListeners.get(type)
+    if (set) set.delete(fn)
+  },
+  fire (type, event) {
+    const set = docListeners.get(type)
+    if (!set) return
+    for (const fn of [...set]) fn(event)
+  },
+  listenerCount (type) {
+    const set = docListeners.get(type)
+    return set ? set.size : 0
+  },
+}
+globalThis.document.clear = () => { docListeners.clear() }
 globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => ({}) })
 let importError = null
 try {
@@ -281,6 +303,8 @@ function setup (options = {}) {
     features: { suggest: true, optimize: true, ...(options.features || {}) },
     settings: {
       suggestAuto: options.suggestAuto === undefined ? true : options.suggestAuto,
+      // 旧用例都按卡片模式断言；inline 新用例显式传 suggestMode: 'inline'
+      suggestMode: options.suggestMode === undefined ? 'cards' : options.suggestMode,
       suggestMaxChars: options.suggestMaxChars === undefined ? 32 : options.suggestMaxChars,
     },
   }
@@ -742,6 +766,157 @@ await check('优化功能关闭时按钮不渲染', () => {
   const h = setup({ draft: '原始草稿', features: { optimize: false } })
   assert.equal(h.rightRoot.tree, null)
   h.cleanup()
+})
+
+// ── 输入框内预测（inline 模式）─────────────────────────────────────────────
+function inlineSetup (extra = {}) {
+  return setup({ suggestAuto: true, turns: [1], suggestMode: 'inline', ...extra })
+}
+
+function findPlaceholderEntry (h) {
+  return h.registered.find((entry) => entry.opts.name === 'conversation.input.placeholder')
+}
+
+/** 模拟宿主把 placeholder 链式条目 elect 进输入框（owner = { sessionId }）。 */
+function mountGhost (h) {
+  const entry = findPlaceholderEntry(h)
+  assert.ok(entry, '未注册 conversation.input.placeholder 链式条目')
+  const matched = entry.opts.select({ sessionId: 's1' })
+  const root = h.harness.addRoot('ghost', entry.Component, { sessionId: 's1', matched, inputActions: h.inputActions })
+  h.harness.render()
+  return { entry, root }
+}
+
+function keyEvent (key, overrides = {}) {
+  return {
+    key,
+    target: { closest: (selector) => (selector === '[data-composer-input]' ? {} : null) },
+    defaultPrevented: false,
+    isComposing: false,
+    keyCode: 0,
+    altKey: false,
+    ctrlKey: false,
+    metaKey: false,
+    shiftKey: false,
+    prevented: 0,
+    stopped: 0,
+    preventDefault () { this.prevented += 1 },
+    stopPropagation () { this.stopped += 1 },
+    ...overrides,
+  }
+}
+
+await check('inline 模式：不渲染建议卡片；注册 placeholder 链式槽位并只命中当前会话', async () => {
+  globalThis.document.clear()
+  fetchState = {
+    requests: [],
+    responder: () => jsonResponse({ ok: true, suggestions: ['先跑一遍测试', '第二条'], turn: 1, cached: false }),
+  }
+  const h = inlineSetup()
+  await settle()
+  assert.equal(fetchState.requests.length, 1)
+  assert.equal(byAttr(h.dockRoot.tree, 'data-comfort-suggest-chip').length, 0, 'inline 不应渲染卡片')
+  assert.equal(byAttr(h.dockRoot.tree, 'data-comfort-suggest-strip').length, 0)
+  const entry = findPlaceholderEntry(h)
+  assert.ok(entry, '缺少占位链式条目')
+  assert.deepEqual(entry.opts.select({ sessionId: 's1' }), { text: '先跑一遍测试' })
+  assert.equal(entry.opts.select({ sessionId: 's2' }), null, '其他会话不应命中')
+  h.cleanup()
+})
+
+await check('inline 幽灵：输入框占位渲染预测与提示；按 Tab 填入草稿', async () => {
+  globalThis.document.clear()
+  fetchState = {
+    requests: [],
+    responder: () => jsonResponse({ ok: true, suggestions: ['先跑一遍测试'], turn: 1, cached: false }),
+  }
+  const h = inlineSetup()
+  await settle()
+  const { root } = mountGhost(h)
+  assert.equal(byAttr(root.tree, 'data-comfort-inline-ghost').length, 1)
+  const text = textOf(root.tree)
+  assert.ok(text.includes('先跑一遍测试'), '幽灵应显示预测文本')
+  assert.ok(text.includes('assist.suggest.inlineHint'), '幽灵应带 Tab / → 提示')
+  assert.equal(globalThis.document.listenerCount('keydown'), 1)
+
+  const event = keyEvent('Tab')
+  globalThis.document.fire('keydown', event)
+  assert.equal(event.prevented, 1)
+  assert.equal(event.stopped, 1)
+  assert.deepEqual(h.draftCalls, ['先跑一遍测试'])
+  await settle()
+  assert.equal(h.input.draft, '先跑一遍测试')
+  h.cleanup()
+})
+
+await check('inline 幽灵：→ 可填入；Shift / 组合输入 / 框外按键不拦截', async () => {
+  globalThis.document.clear()
+  fetchState = {
+    requests: [],
+    responder: () => jsonResponse({ ok: true, suggestions: ['下一句预测'], turn: 1, cached: false }),
+  }
+  const h = inlineSetup()
+  await settle()
+  mountGhost(h)
+
+  const shiftTab = keyEvent('Tab', { shiftKey: true })
+  globalThis.document.fire('keydown', shiftTab)
+  assert.equal(shiftTab.prevented, 0, 'Shift+Tab 不应被拦截')
+  const ctrlRight = keyEvent('ArrowRight', { ctrlKey: true })
+  globalThis.document.fire('keydown', ctrlRight)
+  assert.equal(ctrlRight.prevented, 0, 'Ctrl+→ 不应被拦截')
+  const composing = keyEvent('Tab', { isComposing: true })
+  globalThis.document.fire('keydown', composing)
+  assert.equal(composing.prevented, 0, '输入法组合中不应拦截')
+  const outside = keyEvent('ArrowRight', { target: { closest: () => null } })
+  globalThis.document.fire('keydown', outside)
+  assert.equal(outside.prevented, 0, '输入框外的按键不应拦截')
+  assert.deepEqual(h.draftCalls, [])
+
+  const right = keyEvent('ArrowRight')
+  globalThis.document.fire('keydown', right)
+  assert.equal(right.prevented, 1)
+  assert.deepEqual(h.draftCalls, ['下一句预测'])
+  h.cleanup()
+})
+
+await check('inline：草稿非空后注销占位条目；清空后预测重新出现', async () => {
+  globalThis.document.clear()
+  fetchState = {
+    requests: [],
+    responder: () => jsonResponse({ ok: true, suggestions: ['回到空输入时的预测'], turn: 1, cached: false }),
+  }
+  const h = inlineSetup()
+  await settle()
+  assert.ok(findPlaceholderEntry(h), '空输入时应注册占位条目')
+
+  h.input.draft = '用户开始打字'
+  h.rerender()
+  await settle()
+  assert.equal(findPlaceholderEntry(h), undefined, '草稿非空后应注销占位条目')
+
+  h.input.draft = ''
+  h.rerender()
+  await settle()
+  const entry = findPlaceholderEntry(h)
+  assert.ok(entry, '清空后又应出现预测')
+  assert.deepEqual(entry.opts.select({ sessionId: 's1' }), { text: '回到空输入时的预测' })
+  h.cleanup()
+})
+
+await check('inline 模式关闭或卸载后不残留占位注册与键盘监听', async () => {
+  globalThis.document.clear()
+  fetchState = {
+    requests: [],
+    responder: () => jsonResponse({ ok: true, suggestions: ['预测'], turn: 1, cached: false }),
+  }
+  const h = inlineSetup()
+  await settle()
+  mountGhost(h)
+  assert.equal(globalThis.document.listenerCount('keydown'), 1)
+  h.cleanup()
+  assert.equal(findPlaceholderEntry(h), undefined, '卸载后占位注册应撤销')
+  assert.equal(globalThis.document.listenerCount('keydown'), 0, '卸载后 keydown 监听应撤销')
 })
 
 console.log(`\n${passed}/${passed + failures.length} passed`)

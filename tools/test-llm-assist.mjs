@@ -36,7 +36,8 @@ const {
   SUGGEST_MAX_CHARS_MAX,
 } = assistMod
 const { createLlmRoutes } = await load('routes.js')
-const { DEFAULTS } = await load('constants.js')
+const constantsMod = await load('constants.js')
+const { DEFAULTS } = constantsMod
 const promptsMod = await load('prompts.js')
 
 let passed = 0
@@ -147,17 +148,14 @@ await check('parseSuggestions 空输入返回空数组', () => {
   assert.deepEqual(parseSuggestions('[]'), [])
 })
 
-await check('parseSuggestions 长条目按上限截断，可按参数覆盖并夹在合法范围', () => {
-  const items = parseSuggestions(JSON.stringify(['长'.repeat(40)]))
+await check('parseSuggestions 不截断长条目（字数仅作提示词建议），仍按条数截取', () => {
+  const long = '长'.repeat(200)
+  const items = parseSuggestions(JSON.stringify([long]))
   assert.equal(items.length, 1)
-  assert.equal(items[0].length, SUGGEST_MAX_CHARS_DEFAULT + 1, `长度 ${items[0].length}`)
-  assert.ok(items[0].endsWith('…'))
-  const short = parseSuggestions(JSON.stringify(['长'.repeat(40)]), SUGGEST_COUNT, 12)
-  assert.equal(short[0].length, 13)
-  const tooSmall = parseSuggestions(JSON.stringify(['长'.repeat(40)]), SUGGEST_COUNT, 1)
-  assert.equal(tooSmall[0].length, SUGGEST_MAX_CHARS_MIN + 1)
-  const tooLarge = parseSuggestions(JSON.stringify(['长'.repeat(200)]), SUGGEST_COUNT, 999)
-  assert.equal(tooLarge[0].length, SUGGEST_MAX_CHARS_MAX + 1)
+  assert.equal(items[0].length, 200, '解析不做字数截断')
+  assert.equal(items[0].endsWith('…'), false)
+  assert.deepEqual(parseSuggestions(JSON.stringify([long, '第二条', '第三条']), 1), [long], '按 count 只取 1 条')
+  assert.equal(parseSuggestions(JSON.stringify([long]), SUGGEST_COUNT).length, 1)
 })
 
 await check('cleanOptimizeText 去空白并剥整段围栏，保留正文换行', () => {
@@ -179,21 +177,48 @@ await check('resolveModelFromEvents 读 model/selection 与 request/header，ada
   assert.equal(resolveModelFromEvents([{ seq: 1, type: 'model/selection', data: { provider: '', model: 'm' } }]), null)
 })
 
-await check('默认推荐指令含 JSON 输出约束、字数上限与无工具要求', () => {
+await check('默认推荐指令含 JSON 输出约束、建议字数、语言习惯与短思考要求', () => {
   const prompt = promptsMod.defaultSuggestPrompt()
   assert.match(prompt, /JSON 字符串数组/)
-  assert.ok(prompt.includes(`不超过 ${SUGGEST_MAX_CHARS_DEFAULT} 个字`), '缺少短条目字数上限')
+  assert.ok(prompt.includes(`约 ${SUGGEST_MAX_CHARS_DEFAULT} 个字`), '缺少建议字数')
+  assert.match(prompt, /仅供参考/, '字数应为参考性说法')
+  assert.match(prompt, /不是硬性限制/, '字数不应写成硬性限制')
   assert.match(prompt, /助手能直接动手完成/, '缺少“助手可执行”约束')
   assert.match(prompt, /重启 DSH/, '缺少“不要建议用户专属操作”的约束')
   assert.match(prompt, /改动文件清单/, '缺少“不要重复界面可见信息”的约束')
   assert.equal(prompt.includes('列出改动文件'), false, '示例不应再鼓励列改动文件')
   assert.match(prompt, /不要调用任何工具/, '缺少“不要调用工具”约束')
   assert.match(prompt, /上面的完整对话/, '默认指令应指向对话前缀而不是摘录')
-  assert.ok(promptsMod.defaultSuggestPrompt(48).includes('不超过 48 个字'), '字数上限参数未进入默认提示词')
+  assert.match(prompt, /符合用户的语言习惯/, '缺少“符合用户语言习惯”的要求')
+  assert.match(prompt, /模仿用户说话/, '缺少“模仿用户说话”的要求')
+  assert.match(prompt, /尽可能短的思考/, '缺少“尽可能短的思考”的要求')
+  assert.ok(promptsMod.defaultSuggestPrompt(48).includes('约 48 个字'), '建议字数参数未进入默认提示词')
+  const single = promptsMod.defaultSuggestPrompt(48, 1)
+  assert.match(single, /只给出 1 条/, '单条模式应要求只给 1 条')
+  assert.ok(single.includes('约 48 个字'))
+  assert.equal(single.includes('彼此不同'), false, '单条模式不应要求彼此不同')
   const message = buildSuggestionInstructionMessage('指令文本')
   assert.deepEqual(message, { role: 'user', content: [{ type: 'text', text: '指令文本' }] })
   assert.equal(Object.hasOwn(message, 'id'), false)
   assert.equal(Object.hasOwn(message, 'source'), false)
+})
+
+await check('模式常量：inline 单条 + 1.5 倍字数（默认 32→48，封顶 96）；cards 用设置值', () => {
+  assert.equal(DEFAULTS.suggestMode, 'inline')
+  assert.equal(constantsMod.suggestCountForMode('inline'), 1)
+  assert.equal(constantsMod.suggestCountForMode('cards'), SUGGEST_COUNT)
+  assert.equal(constantsMod.suggestMaxCharsForMode('inline', 32), 48)
+  assert.equal(constantsMod.suggestMaxCharsForMode('cards', 32), 32)
+  assert.equal(constantsMod.suggestMaxCharsForMode('inline', 16), 24)
+  assert.equal(constantsMod.suggestMaxCharsForMode('inline', 64), 96)
+  assert.equal(constantsMod.suggestMaxCharsForMode('inline', SUGGEST_MAX_CHARS_MAX), SUGGEST_MAX_CHARS_MAX * 1.5)
+  assert.equal(constantsMod.suggestMaxCharsForMode('inline', undefined), 48)
+  assert.equal(constantsMod.suggestMaxCharsForMode('inline', 1), 12)
+  assert.equal(constantsMod.clampSuggestLimit(150), 96)
+  assert.equal(constantsMod.clampSuggestLimit(4), SUGGEST_MAX_CHARS_MIN)
+  const long = parseSuggestions(JSON.stringify(['长'.repeat(120)]), 1)
+  assert.equal(long.length, 1)
+  assert.equal(long[0].length, 120, '解析不截断长建议')
 })
 
 await check('buildOptimizeRequest 要求可执行任务结构且不编造', () => {
@@ -217,10 +242,17 @@ await check('可编辑提示词：空白回退；promptSummary 暴露默认与�
   assert.equal(summary.effective.optimizePrompt, promptsMod.DEFAULT_OPTIMIZE_PROMPT)
   assert.equal(summary.customized.surgeryPrompt, false)
   assert.equal(summary.effective.surgeryPrompt, promptsMod.DEFAULT_SURGERY_PROMPT)
-  assert.ok(summary.defaults.suggestPrompt.includes(`不超过 ${SUGGEST_MAX_CHARS_DEFAULT} 个字`))
-  const wide = promptsMod.promptSummary({ suggestMaxChars: 48 })
-  assert.ok(wide.defaults.suggestPrompt.includes('不超过 48 个字'))
-  assert.ok(wide.effective.suggestPrompt.includes('不超过 48 个字'))
+  // 未指定模式 → 默认 inline：只生成 1 条、建议字数 32×1.5=48
+  assert.ok(summary.defaults.suggestPrompt.includes('约 48 个字'), 'inline 默认应为 48 字')
+  assert.match(summary.defaults.suggestPrompt, /只给出 1 条/)
+  const cards = promptsMod.promptSummary({ suggestMode: 'cards' })
+  assert.ok(cards.defaults.suggestPrompt.includes(`约 ${SUGGEST_MAX_CHARS_DEFAULT} 个字`))
+  assert.match(cards.defaults.suggestPrompt, /给出 3 条/)
+  const wide = promptsMod.promptSummary({ suggestMaxChars: 48, suggestMode: 'cards' })
+  assert.ok(wide.defaults.suggestPrompt.includes('约 48 个字'))
+  assert.ok(wide.effective.suggestPrompt.includes('约 48 个字'))
+  const wideInline = promptsMod.promptSummary({ suggestMaxChars: 48 })
+  assert.ok(wideInline.defaults.suggestPrompt.includes('约 72 个字'), 'inline 48×1.5=72')
 })
 
 await check('collectStream 收集 text-delta 并忽略 reasoning-delta', async () => {
@@ -352,7 +384,7 @@ const sampleEvents = [
 ]
 
 await check('suggest 复用当前会话完整前缀与请求配置，不设 system 也不写会话', async () => {
-  const h = makeHarness({ events: sampleEvents })
+  const h = makeHarness({ events: sampleEvents, settings: { suggestMode: 'cards' } })
   const result = await h.assist.suggest({ sessionId: 's-1', force: false })
   assert.deepEqual(result.suggestions, ['先跑测试', '再看日志', '提交改动'])
   assert.equal(result.turn, 1)
@@ -381,26 +413,51 @@ await check('suggest 复用当前会话完整前缀与请求配置，不设 syst
   assert.equal(session.appends.length, 0, '推荐请求不得写入会话')
 })
 
-await check('suggest 按 suggestMaxChars 控制提示词与解析上限，并区分缓存', async () => {
-  const long = '很长的建议'.repeat(20)
+await check('suggest 按 suggestMaxChars 控制提示词建议字数并区分缓存（解析不截断）', async () => {
+  const long = '很长的建议'.repeat(20) // 100 字
   const h = makeHarness({
     events: sampleEvents,
-    settings: { suggestMaxChars: 16 },
+    settings: { suggestMode: 'cards', suggestMaxChars: 16 },
     reply: JSON.stringify([long]),
   })
   const first = await h.assist.suggest({ sessionId: 's-1', force: false })
-  assert.equal(first.suggestions[0].length, 17)
-  assert.ok(first.suggestions[0].endsWith('…'))
+  assert.equal(first.suggestions[0].length, long.length, '解析不做字数截断')
+  assert.equal(first.suggestions[0].endsWith('…'), false)
   const streams = h.calls.filter((item) => item.stage === 'stream')
-  assert.ok(streams[0].request.messages.at(-1).content[0].text.includes('不超过 16 个字'))
+  assert.ok(streams[0].request.messages.at(-1).content[0].text.includes('约 16 个字'))
 
   h.settings.suggestMaxChars = 48
   const second = await h.assist.suggest({ sessionId: 's-1', force: false })
-  assert.equal(second.cached, false, '字数上限变化后不能命中旧缓存')
-  assert.equal(second.suggestions[0].length, 49)
+  assert.equal(second.cached, false, '建议字数变化后不能命中旧缓存')
+  assert.equal(second.suggestions[0].length, long.length)
   const streamsAfter = h.calls.filter((item) => item.stage === 'stream')
   assert.equal(streamsAfter.length, 2)
-  assert.ok(streamsAfter[1].request.messages.at(-1).content[0].text.includes('不超过 48 个字'))
+  assert.ok(streamsAfter[1].request.messages.at(-1).content[0].text.includes('约 48 个字'))
+})
+
+await check('suggest 默认 inline：1 条 + 建议 48 字；切 cards 后 3 条 + 32 字且缓存分键', async () => {
+  const long = '很长的建议'.repeat(25) // 125 字
+  const h = makeHarness({
+    events: sampleEvents,
+    reply: JSON.stringify([long, '第二条建议']),
+  })
+  const first = await h.assist.suggest({ sessionId: 's-1', force: false })
+  assert.equal(first.suggestions.length, 1, 'inline 只取 1 条')
+  assert.equal(first.suggestions[0].length, 125, '长建议原样保留，不截断')
+  const firstStream = h.calls.filter((item) => item.stage === 'stream')[0]
+  const firstInstruction = firstStream.request.messages.at(-1).content[0].text
+  assert.ok(firstInstruction.includes('约 48 个字'), 'inline 提示词应按 48 字建议')
+  assert.match(firstInstruction, /只给出 1 条/)
+
+  h.settings.suggestMode = 'cards'
+  const second = await h.assist.suggest({ sessionId: 's-1', force: false })
+  assert.equal(second.cached, false, '模式变化后不能命中旧缓存')
+  assert.equal(second.suggestions.length, 2, 'cards 解析 2 条（模型只给了 2 条）')
+  assert.equal(second.suggestions[0].length, 125, 'cards 也不截断')
+  const secondStream = h.calls.filter((item) => item.stage === 'stream')[1]
+  const secondInstruction = secondStream.request.messages.at(-1).content[0].text
+  assert.ok(secondInstruction.includes('约 32 个字'))
+  assert.match(secondInstruction, /给出 3 条/)
 })
 
 await check('自定义提示词：suggest 追加为最后一条 user 指令，optimize 仍用 system', async () => {
@@ -475,6 +532,7 @@ await check('suggest 在 agents 缺该会话时可从活会话存储取 Session'
   const session = makeLiveSession('s-1')
   const h = makeHarness({
     events: sampleEvents,
+    settings: { suggestMode: 'cards' },
     liveSession: session,
     agentsService: { get: () => undefined },
     sessionsService: { get: (id) => (id === 's-1' ? session : undefined) },
@@ -494,7 +552,7 @@ await check('suggest 路由跟随最近一次回答的助手消息，header 切�
 })
 
 await check('suggest 行输出也能解析；无效 JSON 不抛崩', async () => {
-  const h = makeHarness({ events: sampleEvents, reply: '1. 跑测试\n2. 修失败\n3. 提交' })
+  const h = makeHarness({ events: sampleEvents, settings: { suggestMode: 'cards' }, reply: '1. 跑测试\n2. 修失败\n3. 提交' })
   const result = await h.assist.suggest({ sessionId: 's-1', force: false })
   assert.deepEqual(result.suggestions, ['跑测试', '修失败', '提交'])
 })
@@ -599,6 +657,7 @@ await check('仅提供 llm.stream（无 prepareCall）也能调用', async () =>
   const calls = []
   const h = makeHarness({
     events: sampleEvents,
+    settings: { suggestMode: 'cards' },
     llm: {
       stream: (options) => {
         calls.push(options)
@@ -726,6 +785,7 @@ await check('推荐忽略残留的 suggest 模型设置，始终使用当前会�
   const h = makeHarness({
     events: sampleEvents,
     settings: {
+      suggestMode: 'cards',
       suggestModelSource: 'configured',
       suggestProvider: 'fixed-prov',
       suggestModel: 'fixed-model',

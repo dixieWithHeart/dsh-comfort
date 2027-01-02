@@ -8,9 +8,12 @@
 //   · 不 require 任何相对路径或 Harness 客户端包，只用主模块传进来的 h / 文案。
 //
 // 两个入口：
-//   · conversation.input.dock（输入框上方）：回合结束后推荐 3 条继续提示词（设置里可切“仅手动”）；
-//     点击一条用 inputActions.setDraft 填入输入框（不发送）。输入框非空 / 回合运行中 / 处理中时
-//     只在视觉上隐藏并保留占位（避免布局塌陷跳动）；对话区离开底部时建议区淡出、回到底部淡入。
+//   · conversation.input.dock（输入框上方）：回合结束后推荐继续提示词（设置里可切“仅手动”）。
+//     suggestMode=inline（默认）：不渲染建议卡片，把一条预测注册到 conversation.input.placeholder
+//     链式槽位，在空输入框里以占位文字显示，按 Tab 或 → 用 inputActions.setDraft 填入；
+//     suggestMode=cards：在输入框上方列出 3 条卡片，点一条填入。输入框非空 / 回合运行中 /
+//     处理中时建议区只在视觉上隐藏并保留占位（避免布局塌陷跳动）；对话区离开底部时淡出、
+//     回到底部淡入。
 //   · conversation.input.right（发送按钮前）：“优化”按钮把草稿发给 Host 的 LLM 路由，
 //     返回后替换草稿并保留原文供“撤销优化”（30 秒或下次编辑前）。
 // 优化期间草稿被改动或会话切换时丢弃结果，不覆盖用户的新输入；含 @引用 chip 的草稿禁用优化
@@ -291,6 +294,74 @@ window.__ModuleLoader__.load({
         return () => {}
       }
 
+      // ── 输入框内预测（inline 模式）：链式占位槽位动态注册 + Tab / → 填入 ────
+      // 宿主只在输入框为空时渲染占位（conversation.input.placeholder 链式槽位）。有预测时
+      // 注册一条 selector 只命中当前会话的链式条目；预测变化 / 离开空输入态就注销，宿主
+      // 自动回退默认占位文案。链式 selector 必须是 owner props 的纯函数，所以把预测文本
+      // 收进注册闭包，不读模块状态；动态注册 / 注销会让槽位版本变化并触发重新渲染。
+      let inlineRegistration = null
+      let inlineRegisteredKey = ''
+
+      function clearInlineGhost () {
+        const dispose = inlineRegistration
+        inlineRegistration = null
+        inlineRegisteredKey = ''
+        if (typeof dispose === 'function') {
+          try { dispose() } catch { /* 槽位已释放 */ }
+        }
+      }
+
+      function showInlineGhost (sessionId, text) {
+        const key = `${sessionId}\u0000${text}`
+        if (inlineRegistration && inlineRegisteredKey === key) return
+        clearInlineGhost()
+        try {
+          inlineRegistration = ctx.slots.inject('conversation.input.placeholder', () => ctx.slots.register({
+            name: 'conversation.input.placeholder',
+            select: (owner) => (owner && owner.sessionId === sessionId ? { text } : null),
+          }, InlineGhost))
+          inlineRegisteredKey = key
+        } catch (err) {
+          console.warn(LOG, '注册输入框内预测失败：', err)
+        }
+      }
+
+      function InlineGhost (props) {
+        const matched = props && props.matched
+        const text = matched && typeof matched.text === 'string' ? matched.text : ''
+        const actions = props && props.inputActions
+        const canFill = Boolean(actions && typeof actions.setDraft === 'function')
+        useEffect(() => {
+          if (text === '' || !canFill) return undefined
+          if (typeof document === 'undefined' || typeof document.addEventListener !== 'function') return undefined
+          const onKeyDown = (event) => {
+            if (!event || event.defaultPrevented) return
+            if (event.isComposing || event.keyCode === 229) return
+            if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+            if (event.key !== 'Tab' && event.key !== 'ArrowRight') return
+            const target = event.target
+            if (!target || typeof target.closest !== 'function' || !target.closest('[data-composer-input]')) return
+            event.preventDefault()
+            if (typeof event.stopPropagation === 'function') event.stopPropagation()
+            try {
+              actions.setDraft(text)
+            } catch (err) {
+              console.warn(LOG, '填入输入框内预测失败：', err)
+            }
+          }
+          document.addEventListener('keydown', onKeyDown, true)
+          return () => { document.removeEventListener('keydown', onKeyDown, true) }
+        }, [text, canFill, actions])
+        if (text === '') return null
+        return h('span', { 'data-comfort-inline-ghost': '' },
+          h('span', { 'data-comfort-inline-ghost-text': '' }, text),
+          h('span', {
+            'data-comfort-inline-ghost-hint': '',
+            style: { marginLeft: '10px', fontSize: '12px', opacity: 0.65 },
+          }, t('assist.suggest.inlineHint')),
+        )
+      }
+
       // ── 输入框上方：推荐继续提示词 + 优化状态 / 撤销 ───────────────────────
       function SuggestCore (props) {
         const session = props.session || null
@@ -387,11 +458,12 @@ window.__ModuleLoader__.load({
             })
             .then((payload) => {
               if (!aliveRef.current || seq !== requestSeq.current || sessionRef.current !== id) return
+              const limit = setting('suggestMode', 'inline') === 'cards' ? SUGGEST_LIMIT : 1
               const list = Array.isArray(payload.suggestions)
                 ? payload.suggestions
                   .filter((item) => typeof item === 'string' && item.trim() !== '')
                   .map((item) => item.trim())
-                  .slice(0, SUGGEST_LIMIT)
+                  .slice(0, limit)
                 : []
               setSuggestions(list)
               setLoading(false)
@@ -446,6 +518,7 @@ window.__ModuleLoader__.load({
         const running = Boolean(session && session.running)
         const phase = typeof input.phase === 'string' ? input.phase : 'plain'
         const auto = setting('suggestAuto', true) !== false
+        const suggestInline = setting('suggestMode', 'inline') !== 'cards'
         const maxCharsRaw = Number(setting('suggestMaxChars', 32))
         const suggestMaxChars = Number.isInteger(maxCharsRaw) ? Math.min(64, Math.max(8, maxCharsRaw)) : 32
         const chipMaxWidth = `min(100%, ${Math.max(220, suggestMaxChars * 13 + 28)}px)`
@@ -463,6 +536,23 @@ window.__ModuleLoader__.load({
           setError(null)
           runSuggest(false)
         }, [baseVisible, auto, closedTurn, sessionId])
+
+        // inline 模式：把第一条预测发布给输入框占位槽位（仅输入框为空、非运行、非处理中时）。
+        // 其余情况注销注册，宿主占位回退默认文案。
+        useEffect(() => {
+          if (!suggestInline) {
+            clearInlineGhost()
+            return
+          }
+          if (canDock && baseVisible && !loading && suggestions.length > 0) {
+            showInlineGhost(sessionId, suggestions[0])
+          } else {
+            clearInlineGhost()
+          }
+        }, [suggestInline, canDock, baseVisible, loading, suggestions, sessionId])
+
+        // 卸载时注销（宿主占位回退默认文案）
+        useEffect(() => () => { clearInlineGhost() }, [])
 
         const assist = useAssistSnapshot(sessionId)
         let statusNode = null
@@ -500,30 +590,33 @@ window.__ModuleLoader__.load({
               }, t('assist.suggest.retry')),
             )
           } else if (suggestions.length > 0) {
-            suggestionNode = h('div', { style: STYLES.root, 'data-comfort-suggest-strip': '' },
-              h('div', { style: STYLES.row },
-                h('span', { style: STYLES.label }, t('assist.suggest.label')),
-                h('button', {
-                  type: 'button',
-                  style: STYLES.linkBtn,
-                  'data-comfort-suggest-refresh': '',
-                  onClick: () => runSuggest(true),
-                }, t('assist.suggest.refresh')),
-              ),
-              h('div', { style: STYLES.chips, 'data-comfort-suggest-list': '' },
-                suggestions.map((text, index) => h('button', {
-                  key: `${index}:${text}`,
-                  type: 'button',
-                  style: canFill
-                    ? { ...STYLES.chip, maxWidth: chipMaxWidth }
-                    : { ...STYLES.chipDisabled, maxWidth: chipMaxWidth },
-                  title: text,
-                  disabled: !canFill,
-                  'data-comfort-suggest-chip': '',
-                  onClick: () => choose(text),
-                }, text)),
-              ),
-            )
+            // inline 模式不渲染卡片：预测已交给输入框占位（见上面同步 effect）；只有卡片模式显示可选 chips。
+            if (!suggestInline) {
+              suggestionNode = h('div', { style: STYLES.root, 'data-comfort-suggest-strip': '' },
+                h('div', { style: STYLES.row },
+                  h('span', { style: STYLES.label }, t('assist.suggest.label')),
+                  h('button', {
+                    type: 'button',
+                    style: STYLES.linkBtn,
+                    'data-comfort-suggest-refresh': '',
+                    onClick: () => runSuggest(true),
+                  }, t('assist.suggest.refresh')),
+                ),
+                h('div', { style: STYLES.chips, 'data-comfort-suggest-list': '' },
+                  suggestions.map((text, index) => h('button', {
+                    key: `${index}:${text}`,
+                    type: 'button',
+                    style: canFill
+                      ? { ...STYLES.chip, maxWidth: chipMaxWidth }
+                      : { ...STYLES.chipDisabled, maxWidth: chipMaxWidth },
+                    title: text,
+                    disabled: !canFill,
+                    'data-comfort-suggest-chip': '',
+                    onClick: () => choose(text),
+                  }, text)),
+                ),
+              )
+            }
           } else if (closedTurn > 0) {
             suggestionNode = h('div', { style: STYLES.row },
               h('button', {
@@ -744,6 +837,7 @@ window.__ModuleLoader__.load({
       return () => {
         try { disposeDock() } catch { /* 已卸载 */ }
         try { disposeRight() } catch { /* 已卸载 */ }
+        clearInlineGhost()
         resetAssistStore()
       }
     }

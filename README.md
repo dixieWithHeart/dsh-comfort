@@ -37,7 +37,7 @@ dsh plugin --profile desktop add dsh-comfort
 | 工作区不自动排序 | — | 项目右键菜单“不自动排序”：该项目固定在最前并停止参与按时间的排序；再点“恢复自动排序”放回自动排序 |
 | 历史轮改动文件 | 开 | 宿主摘要只在内存；DSH 重启或会话重开后，旧轮次的改动卡仍能列出文件名与增删行数，点击打开；设置页“历史轮改动文件”详情页内可关闭显示（只隐藏持久卡片，已保存记录保留） |
 | 中断继续 | 开 | 回合因临时故障（超时 / 限流 / 服务器错误 / 网络错误 / 空响应 / 流提前结束）中断后自动补发 `continue`；默认白名单，可切黑名单；余额或配额不足等终态默认不续跑；同一会话连续失败上限默认 20 次，成功或手动发消息后重置 |
-| 推荐继续提示词 | 开 | 回合结束后复用当前会话完整对话前缀生成 3 条后续提示词，在输入框上方展示；点一条填入输入框（不发送）；`suggestMaxChars` 控制每条长度（默认 32，8–64）；可关自动生成改手动；模型固定跟随当前会话 |
+| 推荐继续提示词 | 开 | 回合结束后复用当前会话完整对话前缀预测后续提示词。默认 “输入框内预测”：输入框为空时把 1 条预测以占位文字显示在框内，按 Tab 或 → 填入（不发送），建议字数自动 ×1.5（默认 32→48，封顶 96，仅提示词里的参考、不截断）；可切 “输入框上方卡片”：3 条可点选（原行为）。`suggestMode` 选模式；`suggestMaxChars` 控制建议字数（8–64）；可关自动生成改手动；模型固定跟随当前会话 |
 | 优化输入提示词 | 开 | 发送按钮前“优化”按钮按“目标 / 对象或范围 / 当前问题 / 期望结果”改写草稿并替换，可撤销 30 秒；可跟随当前会话或指定 DSH 模型目录中的模型 |
 | 上下文自压缩 | 开 | 六个 Agent 工具（`context_compact_sessions` / `list` / `read` / `apply` / `search` / `original`）：只读分段、可选预览正文、确认删减影响后由 Agent 亲自写摘要替换旧范围；支持跨会话手术、跨会话写入要求目标空闲；被压缩原文可检索/回读，日志不删 |
 | 自动进入计划模式 | 开（需 personal preset） | 模型工具 `enter_plan_mode`：在顶层 Agent 的人类直接轮次、尚未开始改动且无 goal 冲突时调用官方 `ctx.planMode.set(agent, true)` 进入 Plan 模式；需 preset 的 `planning` 组加载子入口 `dsh-comfort/plan-auto-enter`；可在设置页“计划模式”详情页关闭，关闭后动态注销工具；计划模式提示词与侧栏自动打开开关见下 |
@@ -46,7 +46,10 @@ dsh plugin --profile desktop add dsh-comfort
 
 推荐继续提示词与优化输入提示词在设置页“LLM 辅助”详情页内（首页“LLM 与上下文”组），受 LLM 段总开关 `llmEnabled`（原 `enabled`）与页面总开关 `enabled` 共同控制；上下文自压缩已独立为“上下文自压缩”详情页（同组），只受页面总开关与 `surgeryEnabled` 控制，不受 `llmEnabled` 影响。
 
-- **推荐继续提示词**：Host 复用当前会话活 Agent/Session 的完整对话前缀（`session.deriveMessages()` + `requestHeader().tools` + `session.toolHistory()` + `sessionId`），在末尾追加 request-only 用户指令生成 3 条 JSON 字符串数组建议；不设 `system`、不写会话、不进入上下文；找不到活会话返回 `session-not-live`（404）。请求与官方 `compaction-basic` 摘要请求同款，可复用上游 KV 缓存。缓存按 `sessionId + 最后 turn/end seq + 字数上限 + 提示词` 放内存（最多 200 会话）；自动模式在新回合结束后请求，手动模式点“推荐下一步”，“换一批”带 `force:true`。草稿非空 / 回合运行中 / 输入处理中时建议区只做视觉隐藏并保留占位；对话区距底部超过 24px 淡出、回到 24px 内淡入。
+- **推荐继续提示词**：Host 复用当前会话活 Agent/Session 的完整对话前缀（`session.deriveMessages()` + `requestHeader().tools` + `session.toolHistory()` + `sessionId`），在末尾追加 request-only 用户指令生成 JSON 字符串数组建议；不设 `system`、不写会话、不进入上下文；找不到活会话返回 `session-not-live`（404）。请求与官方 `compaction-basic` 摘要请求同款，可复用上游 KV 缓存。显示方式由 `suggestMode` 决定（默认 `inline`）：
+  - **输入框内预测（`inline`，默认）**：只生成 1 条，建议字数为 `suggestMaxChars` ×1.5（默认 32→48，封顶 96）——只在提示词里作参考建议（“约 N 个字，仅供参考、不是硬性限制”）；解析不做字数截断，长建议原样保留。不渲染建议卡片：客户端动态注册 `conversation.input.placeholder` 链式槽位（selector 只命中当前会话、文本收在注册闭包），在空输入框中以占位文字显示预测与“Tab / → 填入”提示；按 Tab 或 → 时用 `inputActions.setDraft` 填入草稿（输入法组合中、带修饰键、框外按键不拦截）。草稿非空 / 回合运行中 / 输入处理中 / 卸载时注销注册，占位回退宿主默认文案。
+  - **输入框上方卡片（`cards`）**：3 条可点选卡片（原行为），点一条填入；含“换一批”“重试”。草稿非空 / 回合运行中 / 输入处理中时建议区只做视觉隐藏并保留占位；对话区距底部超过 24px 淡出、回到 24px 内淡入。
+  缓存按 `sessionId + 最后 turn/end seq + 条数 + 字数上限 + 提示词` 放内存（最多 200 会话）；自动模式在新回合结束后请求，手动模式点“推荐下一步”（两种模式共用），“换一批”带 `force:true`。默认提示词要求“预测的内容符合用户的语言习惯，模仿用户说话”“进行尽可能短的思考”。
 - **优化输入提示词**：只把草稿文本发给模型（不带会话上下文），返回后剥掉外层代码围栏；单次草稿上限 12000 字、输出上限 16000 字符；返回前草稿变化或会话切换则丢弃不覆盖；含 `@` 引用的草稿禁用。模型配置（`optimizeModelSource` / `optimizeProvider` / `optimizeModel` / `optimizeReasoningEffort`）在“优化输入提示词”卡片内的“模型配置”区选择，默认跟随当前会话，可指定 `remote.models.catalog()` 中的 provider / 模型 / 推理强度；失效直接报 `configured-model-unavailable`（503），不静默回退。辅助调用带 `sessionId`（推荐用活会话 id；优化用请求里的会话 id，缺省 `dsh-comfort-llm-<uuid>`）；超时 60 秒（客户端 90 秒）。
 - **上下文自压缩**：六个工具都能带可选 `sessionId` 指向当前 DSH 进程的另一个活会话；工具按设置动态注册 / 注销（页面总开关或 `surgeryEnabled` 关闭时不暴露；不受 `llmEnabled` 影响）。`context_compact_list` 按保护规则切出已闭合可压缩分段；`context_compact_read` 可选预览（含 `[推理]` 块，分页 6000/200–16000，返回 `fullyRead` 进度，不参与 apply 门槛）；`context_compact_apply` 先全量校验所有分段（每段 `confirm: true` + `impact` ≤500 字、保护内容、配对、未闭合 compaction 锁、重叠、摘要变小等），全部通过再按 surface 顺序逐段写入 `user/message` + `surfaceOp: { op:'replace', ... }`，摘要头自动写入 `原范围` 与 `删减确认`；`context_compact_search` 按不区分大小写字面子串检索曾被压缩遮蔽的原文；`context_compact_original` 按同条压缩记录内的原范围分页回读；`context_compact_apply` 成功返回附带 `recallHint` 字段提醒可回查原文（失败返回不带，幂等重放携带）。跨会话写入要求目标空闲（`target-busy` 409）；读取进度与幂等缓存按会话隔离；`source.kind` 为 `dsh-comfort-by-llm-surgery`；完整契约见 [docs/surgery-operations.md](docs/surgery-operations.md)。
 - **触发方式**：`surgeryTrigger=user-only`（默认，仅用户点名）或 `proactive`（允许 Agent 主动；通过 `systemPrompt.context` 注入恒定提示，绕开 complete persona 对 section 的裁剪）。
@@ -165,7 +168,8 @@ DSH 0.4.0-rc.1 起宿主自带会话全文搜索（侧边栏跨会话搜索标�
 | `llmEnabled` | `true` | LLM 体验优化总开关（原 `dsh-comfort-by-llm` 的 `enabled`）；只管推荐继续提示词与优化输入提示词，与 `enabled` 为“与”关系；不影响上下文自压缩 |
 | `suggestEnabled` | `true` | 推荐继续提示词 |
 | `suggestAuto` | `true` | 回合结束后自动生成推荐；关闭后仅手动生成 |
-| `suggestMaxChars` | `32` | 每条推荐建议字数上限（8–64）；默认提示词按该值生成，解析按该值截断 |
+| `suggestMode` | `inline` | 推荐显示方式：`inline` 输入框内占位预测（1 条，Tab / → 填入）；`cards` 输入框上方卡片（3 条） |
+| `suggestMaxChars` | `32` | 每条推荐建议字数（8–64，参考值）；`inline` 模式在此基础上自动 ×1.5（封顶 96）；默认提示词按该值给模型作建议，解析不截断 |
 | `optimizeEnabled` | `true` | 优化输入提示词 |
 | `optimizeModelSource` | `session` | 优化功能的模型来源：`session` 跟随当前会话；`configured` 指定模型 |
 | `optimizeProvider` | `''` | 优化功能指定模型的 provider（`configured` 必填） |

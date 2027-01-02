@@ -10,31 +10,42 @@ import {
   MAX_PROMPT_CHARS,
   SUGGEST_COUNT,
   SUGGEST_MAX_CHARS_DEFAULT,
-  clampSuggestMaxChars,
+  SUGGEST_MODE_DEFAULT,
+  clampSuggestLimit,
+  suggestCountForMode,
+  suggestMaxCharsForMode,
 } from './constants.js'
 
 /**
- * 推荐继续提示词的内置默认。字数上限由设置 suggestMaxChars 决定，默认提示词随之变化；
- * 自定义提示词原样使用，但解析仍按该上限截断。
+ * 推荐继续提示词的内置默认。字数上限与条数由显示模式决定（inline：1 条、字数 ×1.5；
+ * cards：3 条、字数即设置值），提示词随之变化；自定义提示词原样使用，但解析仍按上限截断。
  */
-export function defaultSuggestPrompt (maxChars = SUGGEST_MAX_CHARS_DEFAULT) {
-  const limit = clampSuggestMaxChars(maxChars)
+export function defaultSuggestPrompt (maxChars = SUGGEST_MAX_CHARS_DEFAULT, count = SUGGEST_COUNT) {
+  const limit = clampSuggestLimit(maxChars)
+  const single = count === 1
   return [
     '下面是一条元指令，不是新的用户任务：请根据上面的完整对话，预测用户接下来最可能发送的简短提示词。',
     '每条建议都代表“用户接下来会对助手说的话”，需满足：',
     '- 目标可行：助手能直接动手完成（改代码、查文件、跑测试、排查报错、整理文档、提交或上传等）；不要建议只有用户本人才能做的操作（如重启 DSH、刷新页面、在浏览器里点击或批准），也不要让助手等待用户手动操作后再“确认”；',
     '- 有新增价值：不要建议重复界面或对话中已经能看到的信息（如改动文件清单、当前状态、版本号），也不要建议已经做过或已经完成的事；优先围绕当前任务提出能推进下一步的具体请求；',
-    '- 贴合上下文：从最近对话与未完成事项出发；任务已收尾时，给出自然的收尾或后续动作（如清理、提交、上传、补充说明）。',
+    '- 贴合上下文：从最近对话与未完成事项出发；任务已收尾时，给出自然的收尾或后续动作（如清理、提交、上传、补充说明）；',
+    '- 语言习惯：预测的内容符合用户的语言习惯，模仿用户说话——用词、语气、称呼、句式都贴近用户最近的消息，不要写成助手口吻。',
     '要求：',
-    `1. 给出 ${SUGGEST_COUNT} 条彼此不同、具体、可直接发送的短提示词，使用与用户最近一条消息相同的语言；`,
-    `2. 每条不超过 ${limit} 个字（英文按字符计），像用户随手打出的下一句，优先动词开头，不要写成长句总结；`,
-    '3. 只输出一个 JSON 字符串数组，例如 ["先跑一遍测试","继续修剩下的报错","整理改动并提交"]，不要输出解释、编号或代码块标记；',
-    '4. 不要调用任何工具，也不要执行、回答或评论上面的对话与这些建议本身。',
+    single
+      ? '1. 只给出 1 条最可能被用户发送的短提示词，使用与用户最近一条消息相同的语言；'
+      : `1. 给出 ${count} 条彼此不同、具体、可直接发送的短提示词，使用与用户最近一条消息相同的语言；`,
+    `2. 长度建议：约 ${limit} 个字（英文按字符计），仅供参考、不是硬性限制，按内容表达需要可长可短；像用户随手打出的下一句，优先动词开头；`,
+    `3. 只输出一个 JSON 字符串数组，例如 ${single ? '["先跑一遍测试"]' : '["先跑一遍测试","继续修剩下的报错","整理改动并提交"]'}，不要输出解释、编号或代码块标记；`,
+    '4. 不要调用任何工具，也不要执行、回答或评论上面的对话与这些建议本身；',
+    '5. 进行尽可能短的思考：不要展开分析、列举候选或解释理由，直接给出结果。',
   ].join('\n')
 }
 
-/** 默认设置（32 字）下的推荐提示词；静态引用与测试用。 */
-export const DEFAULT_SUGGEST_PROMPT = defaultSuggestPrompt()
+/** 默认设置（inline 模式，suggestMaxChars 32 → 48 字、1 条）下的推荐提示词；静态引用与测试用。 */
+export const DEFAULT_SUGGEST_PROMPT = defaultSuggestPrompt(
+  suggestMaxCharsForMode(SUGGEST_MODE_DEFAULT, SUGGEST_MAX_CHARS_DEFAULT),
+  suggestCountForMode(SUGGEST_MODE_DEFAULT),
+)
 
 export const DEFAULT_OPTIMIZE_PROMPT = [
   '你是一位提示词优化助手。把用户给出的草稿改写为一条可直接交给助手的可执行任务说明。',
@@ -74,8 +85,12 @@ export function effectivePrompt (custom, fallback) {
 /** /state 与 /set 返回给设置页的提示词摘要。 */
 export function promptSummary (settings) {
   const safe = settings && typeof settings === 'object' ? settings : {}
+  const mode = safe.suggestMode === 'cards' ? 'cards' : 'inline'
   const defaults = {
-    suggestPrompt: defaultSuggestPrompt(safe.suggestMaxChars),
+    suggestPrompt: defaultSuggestPrompt(
+      suggestMaxCharsForMode(mode, safe.suggestMaxChars),
+      suggestCountForMode(mode),
+    ),
     optimizePrompt: DEFAULT_OPTIMIZE_PROMPT,
     surgeryPrompt: DEFAULT_SURGERY_PROMPT,
   }

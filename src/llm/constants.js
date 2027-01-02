@@ -40,6 +40,32 @@ export function clampSuggestMaxChars (value) {
   return Math.min(SUGGEST_MAX_CHARS_MAX, Math.max(SUGGEST_MAX_CHARS_MIN, value))
 }
 
+/** 推荐显示方式（用户拍板 2027-01-02）：inline = 输入框内占位预测（默认），cards = 输入框上方卡片。 */
+export const SUGGEST_MODE_DEFAULT = 'inline'
+export const SUGGEST_MODE_CHOICES = ['inline', 'cards']
+
+/** inline 模式把字数上限在设置值基础上放宽 1.5 倍，封顶 96。 */
+export const SUGGEST_INLINE_SCALE = 1.5
+export const SUGGEST_INLINE_MAX_CHARS_CAP = 96
+
+/** 某模式下的建议条数：inline 只生成一条，cards 维持 SUGGEST_COUNT 条。 */
+export function suggestCountForMode (mode) {
+  return mode === 'cards' ? SUGGEST_COUNT : 1
+}
+
+/** 某模式下的单条建议字数上限：cards 用设置值（8–64），inline 放宽 1.5 倍（默认 32→48，封顶 96）。 */
+export function suggestMaxCharsForMode (mode, value) {
+  const base = clampSuggestMaxChars(value)
+  if (mode === 'cards') return base
+  return Math.min(SUGGEST_INLINE_MAX_CHARS_CAP, Math.max(SUGGEST_MAX_CHARS_MIN, Math.round(base * SUGGEST_INLINE_SCALE)))
+}
+
+/** 解析与提示词共用的有效字数上限夹取：8..96（覆盖 inline 放宽后的值）。 */
+export function clampSuggestLimit (value) {
+  if (!Number.isInteger(value)) return SUGGEST_MAX_CHARS_DEFAULT
+  return Math.min(SUGGEST_INLINE_MAX_CHARS_CAP, Math.max(SUGGEST_MAX_CHARS_MIN, value))
+}
+
 /** 上下文自压缩替换消息的 source.kind（不能是 user）。保留旧值以兼容已写入的会话日志。 */
 export const SURGERY_SOURCE_KIND = 'dsh-comfort-by-llm-surgery'
 
@@ -98,6 +124,8 @@ export const DEFAULTS = {
   llmEnabled: true,
   suggestEnabled: true,
   suggestAuto: true,
+  /** inline = 输入框内占位预测（默认，Tab / → 填入）；cards = 输入框上方卡片。 */
+  suggestMode: SUGGEST_MODE_DEFAULT,
   suggestMaxChars: SUGGEST_MAX_CHARS_DEFAULT,
   optimizeEnabled: true,
   optimizeModelSource: 'session',
@@ -125,6 +153,7 @@ export const STRING_LIMITS = {
   optimizeModel: 200,
   optimizeReasoningEffort: 80,
   surgeryTrigger: 32,
+  suggestMode: 16,
   suggestPrompt: MAX_PROMPT_CHARS,
   optimizePrompt: MAX_PROMPT_CHARS,
   surgeryPrompt: MAX_PROMPT_CHARS,
@@ -134,6 +163,7 @@ export const STRING_LIMITS = {
 export const STRING_CHOICES = {
   optimizeModelSource: ['session', 'configured'],
   surgeryTrigger: ['user-only', 'proactive'],
+  suggestMode: SUGGEST_MODE_CHOICES,
 }
 
 /** 功能注册表。 */
